@@ -9,6 +9,11 @@ import type {
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
 
 async function fetchWithRetry(url: string, options: RequestInit, retries = 2): Promise<Response> {
+    // Only idempotent GETs are retried. Retrying POSTs (e.g. generate-flashcards)
+    // would re-run expensive, non-idempotent AI work on the backend.
+    const method = (options.method ?? "GET").toUpperCase();
+    if (method !== "GET") retries = 0;
+
     for (let i = 0; i <= retries; i++) {
         try {
             const response = await fetch(url, options);
