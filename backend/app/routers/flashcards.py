@@ -3,9 +3,10 @@ from app.models.schemas import GenerateRequest, FlashcardSetResponse
 from app.database import supabase
 from app.prompts.flashcard_prompt import FLASHCARD_SYSTEM_PROMPT, FLASHCARD_USER_PROMPT
 from app.services.ai_service import generate_structured_json
-import traceback
+import logging
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 @router.post("/generate-flashcards", response_model=FlashcardSetResponse)
 async def generate_flashcards(request: GenerateRequest):
@@ -54,12 +55,9 @@ async def generate_flashcards(request: GenerateRequest):
     except HTTPException:
         raise
     except Exception as e:
-        err_str = traceback.format_exc()
-        print(f"CRITICAL CRASH: {err_str}")
-        import builtins
-        with builtins.open("router_error.log", "w") as f:
-            f.write(err_str)
-        raise HTTPException(status_code=500, detail={"error": str(e), "traceback": err_str})
+        # Full traceback goes to server logs only; clients get a generic message.
+        logger.exception("Flashcard generation failed for content %s", request.content_id)
+        raise HTTPException(status_code=500, detail="Failed to generate flashcards. Please try again.") from e
 
 @router.get("/flashcards/{content_id}", response_model=FlashcardSetResponse)
 async def get_flashcards(content_id: str):
