@@ -120,19 +120,24 @@ export default function ChatPage() {
             const stream = api.chat(contentId, userMessage, sessionId);
 
             for await (const chunk of stream) {
+                let data;
                 try {
-                    const data = JSON.parse(chunk);
-                    if (data.type === 'chunk') {
-                        fullText += data.content;
-                        setStreamingText(fullText);
-                    } else if (data.type === 'sources') {
-                        finalSources = data.sources;
-                        setStreamingSources(finalSources);
-                    } else if (data.type === 'done') {
-                        break;
-                    }
+                    data = JSON.parse(chunk);
                 } catch {
                     console.error("Parse error chunk", chunk);
+                    continue;
+                }
+                if (data.type === 'chunk') {
+                    fullText += data.content;
+                    setStreamingText(fullText);
+                } else if (data.type === 'sources') {
+                    finalSources = data.sources;
+                    setStreamingSources(finalSources);
+                } else if (data.type === 'error') {
+                    // Handled by the catch below: toast + no empty assistant bubble.
+                    throw new Error(data.message || "The AI service failed to respond.");
+                } else if (data.type === 'done') {
+                    break;
                 }
             }
 
