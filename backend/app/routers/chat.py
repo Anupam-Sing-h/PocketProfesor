@@ -34,17 +34,3 @@ async def clear_chat_history(content_id: str):
     supabase.table("chat_history").delete().eq("content_id", content_id).execute()
     return {"status": "cleared"}
 
-@router.get("/test_chat_insert")
-async def test_chat_insert():
-    try:
-        import uuid
-        res = supabase.table("chat_history").insert({
-            "content_id": "c3f0a130-1fb3-4db6-b3c6-1450547a0aca",
-            "session_id": str(uuid.uuid4()),
-            "role": "user",
-            "message": "test message",
-            "sources": []
-        }).execute()
-        return {"status": "success", "data": res.data}
-    except Exception as e:
-        return {"status": "error", "error": str(e)}
