@@ -1,0 +1,9 @@
+project_id = "pocketprofessor-phase0-840a609"
+
+[db]
+port = 57432
+shadow_port = 57430
+major_version = 17
+
+[db.seed]
+enabled = false

@@ -1,6 +1,8 @@
 # ==========================================
 # General OS / IDE
 # ==========================================
+/PocketProfessor.md
+/.proof/
 .DS_Store
 Thumbs.db
 .vscode/

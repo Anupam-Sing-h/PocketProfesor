@@ -26,7 +26,7 @@ Proof levels indicate the minimum evidence. L1 covers automated checks. L2 exerc
 
 ## Slice 1. Phase 0. Establish a recoverable baseline
 
-Production inspection and recovery checks require authorized infrastructure access. Record unavailable facts as unknown.
+**16 December 2026 · In progress, Phase 1A on hold.** [Phase 0 evidence and recovery procedure](PHASE-0.md). Git inventory and a synthetic restore of the historical proposal are complete. The restored card and quiz UUIDs fail the API models. Production restrictions, the hosted schema, a local migration reset and recovery of that schema remain unverified. All three gates below stay open.
 
 - Depends on: none
 - Files: `docs/`, `README.md`, `backend/app/models/schemas.py`, `frontend/src/types/index.ts` and proposed `supabase/migrations/`.
