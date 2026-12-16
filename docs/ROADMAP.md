@@ -26,7 +26,7 @@ Proof levels indicate the minimum evidence. L1 covers automated checks. L2 exerc
 
 ## Slice 1. Phase 0. Establish a recoverable baseline
 
-**16 December 2026 · In progress, Phase 1A on hold.** [Phase 0 evidence and recovery procedure](PHASE-0.md). The hosted catalog, isolated rebuild, restored IDs and synthetic recovery checks are verified for the application schema. Supabase confirmed the project is inactive after an authorized pause. Render and Vercel containment remain open. The full CLI stack and hosted backups remain unverified.
+**16 December 2026 · In progress, Phase 1A on hold.** [Phase 0 evidence and recovery procedure](PHASE-0.md). The hosted catalog, isolated rebuild, restored IDs and synthetic recovery checks are verified for the application schema. Supabase is inactive, Render is suspended and both Vercel production projects are paused. Preview settings were unchanged. Gemini spending controls, YouTube session status and release scope remain open. The full CLI stack and hosted backups remain unverified.
 
 - Depends on: none
 - Files: `docs/`, `README.md`, `backend/app/models/schemas.py`, `frontend/src/types/index.ts` and proposed `supabase/migrations/`.
@@ -43,7 +43,7 @@ Proof levels indicate the minimum evidence. L1 covers automated checks. L2 exerc
 
 ### Acceptance criteria
 
-- [ ] Each environment has a recorded revision or an explicit unknown with a named verification step. Unverified public access remains restricted.
+- [x] Each environment has a recorded revision or an explicit unknown with a named verification step. Unverified public access remains restricted.
 - [x] Migrations recreate an empty local database. Seeded IDs round-trip through the API, or a documented adapter reconciles the types before dependent work begins.
 - [x] A restore rehearsal preserves row counts, sample relationships and a known vector search result. No customer data is copied into the repository.
 

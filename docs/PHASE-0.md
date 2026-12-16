@@ -4,7 +4,7 @@
 
 ## Release gates
 
-- [ ] Environment and containment. Supabase is paused. Render and both Vercel projects still need separate access checks and containment. The owner confirmed Standard Protection on the Vercel backend.
+- [x] Known production services paused or suspended. The provider checks below cover Supabase, Render and both Vercel production deployments. Preview access is owner-reported. Gemini controls and the restart decision remain open.
 - [x] Empty rebuild and sample identifiers. The migration recreated the application schema on an empty local database. FastAPI serialized restored IDs 41 and 42 with an in-memory substitute for the database client. Live PostgREST transport and grading were outside this check.
 - [x] Synthetic recovery. The local archive restored nine rows, the expected links, sequence state and search results. Eight groups of restored catalog metadata matched the hosted project.
 
@@ -22,15 +22,15 @@ GitHub deployment and status reads via `gh api repos/Anupam-Sing-h/PocketProfeso
 |---|---|---|
 | Vercel frontend | Production 4037027398 at 704107d on March 11, preview 8597947052 at b31c1dc on December 16 | Check active Production source, aliases, protection, Node runtime and API target in project settings. |
 | Vercel backend | Production 4037023947 at 704107d on March 11, preview 8597955346 at b31c1dc on December 16 | Check current source, runtime and any access rules covering the default production alias. Standard Protection excludes it. |
-| Render | Owner confirms an active Web Service with an onrender.com address, tracking main with PR previews off | Check Events commit, runtime, start command, inbound restrictions and whether the frontend routes to this backend. Treat the direct address as a separate exposure. |
+| Render | Suspended. Dashboard showed Python 3 Free, Anupam-Sing-h/PocketProfesor on main and last successful commit 91292d5. Events recorded a failed deployment of 704107d. Owner reports PR previews off. | Before resuming, check exact Python version, start command, inbound restrictions and whether the frontend uses this backend. |
 | Supabase database and Storage | The Learning Platform project runs PostgreSQL 17.6. No registered migrations or Storage buckets. Owner saw no backup in the dashboard. | Verify each deployment uses this project. Confirm Data API exposure, backup schedule, retention and last successful recovery point in provider settings. |
 | Gemini | Only code defaults known | In the matching AI Studio project verify model entitlement, usage, [rate limits](https://ai.google.dev/gemini-api/docs/rate-limits) and billing controls. Record the spending ceiling or its absence. No model calls made. |
 
 [Supabase database backups](https://supabase.com/docs/guides/platform/backups) cover Storage metadata only. If the application uses buckets, confirm an independent copy of object bytes and a recovery test for those files. A listed database backup alone cannot close the recovery gate.
 
-The owner reports no custom domain. [Vercel assigns addresses](https://vercel.com/docs/domains/working-with-domains) and [Standard Protection excludes production domains](https://vercel.com/docs/deployment-protection). [Render web services](https://render.com/docs/web-services) have a separate default address. The Supabase connector provided catalog access. Other dashboard settings are owner reports. No live application probes were made. Public reachability and any past misuse remain unknown.
+The owner reports no custom domain. [Vercel assigns addresses](https://vercel.com/docs/domains/working-with-domains) and [Standard Protection excludes production domains](https://vercel.com/docs/deployment-protection). [Render web services](https://render.com/docs/web-services) have a separate default address. The Supabase connector provided catalog access. Render and Vercel status checks are recorded below. No live application probes were made. Public reachability and any past misuse remain unknown.
 
-At 704107d, backend/app/main.py registers routers without identity checks. backend/app/database.py uses a shared service key. backend/app/routers/content.py:229-249 lists full rows and deletes by ID. Legacy diagnostic handlers remain on main. Frontend protection alone leaves direct API routes independent. Treat both API deployments as potentially exposed. With approval, limit all production entry points to operators or suspend them. Verify denial on every alias before resuming. Review access and cost logs privately. Check whether YOUTUBE_COOKIES is configured, retire any personal session and revoke it at its source with approval. Keep transcript paste in scope. Confirm preview credentials and databases are isolated. Keep unknown-owner rows and their related objects inaccessible pending verified ownership. Reconcile counts before assigning anything. Never infer ownership from time or a shared account.
+At 704107d, backend/app/main.py registers routers without identity checks. backend/app/database.py uses a shared service key. backend/app/routers/content.py:229-249 lists full rows and deletes by ID. Legacy diagnostic handlers remain on main. Frontend protection alone leaves direct API routes independent. Keep both API deployments offline until access controls are verified. Check each alias before opening traffic. Review access and cost logs privately. Check whether YOUTUBE_COOKIES is configured, retire any personal session and revoke it at its source with approval. Keep transcript paste in scope. Confirm preview credentials and databases are isolated. Keep unknown-owner rows and their related objects inaccessible pending verified ownership. Reconcile counts before assigning anything. Never infer ownership from time or a shared account.
 
 ## Local inventory
 
@@ -55,6 +55,20 @@ The [audit](AUDIT.md#a2-the-dependency-release-check-has-expired) records a fail
 The owner authorized an interruption. The Supabase plugin matched the previously inspected Learning Platform project on the Free plan and listed no branches. The pause request succeeded. The project was ACTIVE_HEALTHY before the pause. Both get_project and list_projects then showed PAUSING and finally INACTIVE at 17:09:35 UTC. The local readback is in `.proof/supabase-pause-20261216.json`. No production SQL changes, restores or deployments were made. The application recovery proof at 53db978 remains separate from this service status check.
 
 The pause blocks service while the project is inactive. It leaves the existing grants in place. Keep it paused while securing Render and Vercel. Verify which project each backend uses, plan how to prevent public exposure during recovery and obtain owner approval before resuming. Review recovery by 1 March 2027. The [current pausing guide](https://supabase.com/docs/guides/platform/free-project-pausing) says one year. The [earlier policy](https://supabase.com/changelog/27497-paused-free-plan-projects-are-restorable-for-90-days) and plugin documentation say 90 days. The review date is a precaution. The plugin does not show the project-specific deadline or verify backup availability.
+
+### Render and Vercel containment on 16 December 2026
+
+The owner authorized Render suspension, then both Vercel production pauses. Service controls were unavailable through the connectors at the time of the changes. Verification used the signed-in dashboards.
+
+1. Render showed the PocketProfesor Web Service as Live. The initial confirmation attempt left it live. After the successful submission, a reload showed Suspended by you and Resume Web Service. Events recorded Service suspended at 22:54 local time. No deployment was triggered.
+2. Only after the Render event appeared, the Vercel backend pocket-profesor-backend was paused. The reloaded General settings showed the paused banner, 503 DEPLOYMENT_PAUSED and Resume Project.
+3. The frontend pocket-profesor was paused next. Its General settings showed the same status after a separate reload. The Supabase plugin then confirmed Learning Platform remained INACTIVE.
+
+Local observations are in `.proof/render-suspension.json` and `.proof/vercel-production-pauses.json`. The 503 message came from Vercel's dashboard. No external HTTP probes were made. [Pausing Vercel production](https://vercel.com/docs/projects/managing-projects#pausing-a-project) leaves previews intact. The owner reports authenticated previews. Verify their access rules and separation from production credentials before using them. Gemini settings were untouched.
+
+The connectors became available later. Render had no selected workspace. The Vercel project lookup showed Node 24.x and all_except_custom_domains for the frontend, without a pause field. The backend lookup returned 404 and the scoped project list contained only the frontend. These reads did not independently establish pause status. Confirm connector scope before relying on it for recovery.
+
+Do not resume services automatically. Confirm recovery access, provider budgets, session retirement and application protections first. Obtain owner approval for the exact services and revision. Render and Vercel have different last deployment records. Check each target before routing traffic.
 
 ### Findings before the pause
 
