@@ -89,7 +89,7 @@ async def process_video(request: ProcessVideoRequest, background_tasks: Backgrou
         logger.info(f"Extracted video ID: {video_id}")
     except ValueError as e:
         logger.error(f"Invalid URL: {request.url}")
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
         
     content_id = str(uuid.uuid4())
     logger.info(f"Generated content ID: {content_id}")
@@ -108,7 +108,7 @@ async def process_video(request: ProcessVideoRequest, background_tasks: Backgrou
         logger.info("Successfully inserted placeholder record.")
     except Exception as e:
         logger.error(f"Failed to insert record into Supabase: {e}")
-        raise HTTPException(status_code=500, detail=f"Database connection error: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Database connection error: {str(e)}") from e
     
     background_tasks.add_task(process_video_task, content_id, request.url)
     logger.info(f"Background task added for content ID: {content_id}")
@@ -181,7 +181,7 @@ async def process_video_with_transcript(
         }).execute()
     except Exception as e:
         logger.error(f"Failed to insert record into Supabase: {e}")
-        raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Database error: {str(e)}") from e
     
     # Process in background (chunking + embedding + vector storage)
     background_tasks.add_task(
@@ -248,73 +248,3 @@ async def delete_content(content_id: str):
     # Chunks and other data will be deleted by CASCADE in the database
     supabase.table("contents").delete().eq("id", content_id).execute()
     return {"status": "deleted"}
-
-@router.get("/study-progress/{content_id}")
-async def get_study_progress(content_id: str):
-    result = supabase.table("study_progress") \
-        .select("*") \
-        .eq("content_id", content_id) \
-        .single() \
-        .execute()
-    if not result.data:
-        return {"content_id": content_id, "flashcards_reviewed": 0, "quiz_score": 0, "quiz_attempts": 0}
-    return result.data
-
-@router.post("/study-progress/{content_id}/flashcard-reviewed")
-async def update_flashcard_progress(content_id: str):
-    # Increment flashcards_reviewed count
-    existing = supabase.table("study_progress").select("*").eq("content_id", content_id).execute()
-    if existing.data:
-        new_count = existing.data[0]["flashcards_reviewed"] + 1
-        supabase.table("study_progress").update({
-            "flashcards_reviewed": new_count
-        }).eq("content_id", content_id).execute()
-        return {"status": "updated", "flashcards_reviewed": new_count}
-    else:
-        supabase.table("study_progress").insert({
-            "content_id": content_id,
-            "flashcards_reviewed": 1
-        }).execute()
-        return {"status": "created", "flashcards_reviewed": 1}
-
-@router.get("/test-youtube")
-async def test_youtube():
-    try:
-        from youtube_transcript_api import YouTubeTranscriptApi
-        import inspect
-        
-        methods = dir(YouTubeTranscriptApi)
-        mod_file = inspect.getfile(YouTubeTranscriptApi)
-        return {"dir": methods, "file": mod_file}
-    except Exception as e:
-        import traceback
-        return {"error": str(e), "traceback": traceback.format_exc()}
-
-@router.get("/test-process")
-async def test_process():
-    content_id = "6b27ba4a-8c16-467b-932d-815ea3abd962"
-    from app.database import supabase
-    from app.services import chunking_service, embedding_service, vector_store
-    
-    data = supabase.table("contents").select("raw_text, page_count").eq("id", content_id).single().execute()
-    raw_text = data.data["raw_text"]
-    
-    pages = [{"page_num": 1, "text": raw_text[:200]}]  # keep it short
-    
-    try:
-        chunks = chunking_service.chunk_text_with_pages(pages)
-        chunk_texts = [c["chunk_text"] for c in chunks]
-        embeddings = await embedding_service.generate_embeddings_batch(chunk_texts)
-        
-        # also test vector store
-        await vector_store.store_chunks(content_id + "-test", chunks, embeddings)
-        await vector_store.delete_chunks(content_id + "-test")
-        
-        return {
-            "success": True,
-            "embeddings_len": len(embeddings[0]) if embeddings else 0
-        }
-    except Exception as e:
-        import traceback
-        return {"error": str(e), "traceback": traceback.format_exc()}
-

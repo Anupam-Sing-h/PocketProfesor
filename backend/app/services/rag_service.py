@@ -1,9 +1,12 @@
 import json
+import logging
 from app.services.embedding_service import generate_query_embedding
 from app.services.vector_store import search_similar_chunks
 from app.database import supabase
 from app.prompts.chat_prompt import CHAT_SYSTEM_PROMPT, CHAT_USER_PROMPT
 from app.services.ai_service import generate_stream
+
+logger = logging.getLogger(__name__)
 
 async def retrieve_context(
     query: str,
@@ -105,12 +108,20 @@ async def rag_chat_stream(
     # 4. Save user message to history
     await save_message(content_id, session_id, "user", message)
 
-    # 5. Stream response
+    # 5. Stream response. If Gemini fails (quota, outage), tell the client instead
+    # of silently closing the stream, and don't save an empty assistant message.
     full_response = ""
-    async for chunk in generate_stream(system, user, temperature=0.7):
-        full_response += chunk
-        # Yield as SSE event
-        yield json.dumps({'type': 'chunk', 'content': chunk})
+    try:
+        async for chunk in generate_stream(system, user, temperature=0.7):
+            full_response += chunk
+            yield json.dumps({'type': 'chunk', 'content': chunk})
+    except Exception:
+        logger.exception("Chat generation failed for content %s", content_id)
+        yield json.dumps({
+            'type': 'error',
+            'message': "The AI service is unavailable right now (it may have hit its usage limit). Please try again later.",
+        })
+        return
 
     # 6. Send sources
     yield json.dumps({'type': 'sources', 'sources': sources})

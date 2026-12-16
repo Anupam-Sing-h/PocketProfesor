@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from app.database import supabase
 from pydantic import BaseModel
 
@@ -7,7 +7,7 @@ router = APIRouter()
 class StudyProgressResponse(BaseModel):
     content_id: str
     flashcards_reviewed: int
-    quiz_score: int
+    quiz_score: float  # stored as FLOAT (percentage, e.g. 37.5)
     quiz_attempts: int
 
 class FlashcardReviewedResponse(BaseModel):
