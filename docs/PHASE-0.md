@@ -22,9 +22,11 @@ GitHub deployment and status reads via `gh api repos/Anupam-Sing-h/PocketProfeso
 |---|---|---|
 | Vercel frontend | Production 4037027398 at 704107d on March 11, preview 8597947052 at b31c1dc on December 16 | Check active Production source, aliases, protection, Node runtime and API target in project settings. |
 | Vercel backend | Production 4037023947 at 704107d on March 11, preview 8597955346 at b31c1dc on December 16 | Check current source, runtime and any access rules covering the default production alias. Standard Protection excludes it. |
-| Render | Owner reports main and PR previews off | Check service type, active address, Events commit, runtime, start command and inbound restrictions. |
-| Supabase database and Storage | No repository migrations at base. CLI project listing exited 1. No authorized database profile identified. | Confirm project for each backend, Postgres version, migration history, API exposure, grants, bucket visibility, backup schedule, retention, latest successful restore point and separate object backups. |
-| Gemini | Only code defaults known | In the matching AI Studio project verify model entitlement, usage, rate limits and billing controls. Record the spending ceiling or its absence. No model calls made. |
+| Render | Owner confirms an active Web Service with an onrender.com address, tracking main with PR previews off | Check Events commit, runtime, start command, inbound restrictions and whether the frontend routes to this backend. Treat the direct address as a separate exposure. |
+| Supabase database and Storage | Owner saw no backup in the dashboard. No confirmed recovery point. No repository migrations at base. CLI project listing exited 1. | Confirm backup visibility and permissions, project for each backend, Postgres version, migration history, API exposure, grants, bucket visibility, backup schedule, retention, latest successful restore point and separate object backups. |
+| Gemini | Only code defaults known | In the matching AI Studio project verify model entitlement, usage, [rate limits](https://ai.google.dev/gemini-api/docs/rate-limits) and billing controls. Record the spending ceiling or its absence. No model calls made. |
+
+[Supabase database backups](https://supabase.com/docs/guides/platform/backups) cover Storage metadata only. If the application uses buckets, confirm an independent copy of object bytes and a recovery test for those files. A listed database backup alone cannot close the recovery gate.
 
 The owner reports no custom domain. [Vercel assigns addresses](https://vercel.com/docs/domains/working-with-domains) and [Standard Protection excludes production domains](https://vercel.com/docs/deployment-protection). [Render web services](https://render.com/docs/web-services) have a separate default address. No authenticated dashboard session was available to inspect. No live application probes were made. Public reachability and any past misuse remain unknown.
 
@@ -81,7 +83,7 @@ If the hosted item IDs are UUIDs, preserve them as opaque strings throughout req
 
 ## Independent review
 
-Review found no hosted write path in the historical rehearsal. It flagged the missing evidence bundle and the difference between the socket-only harness and a future CLI reset. Keep local proof under the ignored `.proof/` directory, separate from hosted acceptance. The reviewer could not run gitleaks. All three release gates remain open.
+Review found no hosted write path in the historical rehearsal. It flagged the missing evidence bundle and the difference between the socket-only harness and a future CLI reset. The procedure above now distinguishes them. Local proof at d15a035 passed the L3 check in `.proof/20261216T122833Z-historical-restore` with separate source, restore and model results. Only built-in secret patterns ran because gitleaks was unavailable. All three release gates remain open.
 
 ## Decision requested
 
