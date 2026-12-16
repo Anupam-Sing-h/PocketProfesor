@@ -1,134 +1,290 @@
-# PocketProfesor — Revamp Roadmap
+# PocketProfessor roadmap
 
-Based on [AUDIT.md](AUDIT.md) (2026-09-29). Effort is in focused working days; double it for evenings and weekends.
+Goal: Make it safe to study private material, preserve previous work when generation fails and measure what a learner remembers. Start with the [16 December 2026 audit](AUDIT.md) of `5c0061d`. **Phase 1 is reopened.** All tasks below are proposed. The September fixes that passed remain regression requirements.
 
-## Rules for the whole revamp
+## Delivery order
 
-- **Branch first.** The pre-revamp state is tagged `v0-legacy`. Work happens on branches, one per phase or step.
-- **One PR per step.** Don't mix a refactor and a behavior change in one PR, so a regression always points to a single change.
-- **Test before fixing.** For every bug in audit §1, write a failing test, then fix it.
-- **Don't fix code you're about to replace.** The progress counter, the polling and the three ingestion pipelines all get replaced in Phases 5–7. Before then, only fix what's exposed to attackers or corrupts data.
-- **Don't:** rewrite from scratch; add LangChain or LlamaIndex (the pipeline is five functions); upgrade Next.js to v16 in the middle of the rebuild; build "class mode" before auth exists.
+| Phase | Outcome | Audit findings | Focused days |
+|---|---|---|---:|
+| [0](#slice-1-phase-0-establish-a-recoverable-baseline) | Recreate and recover the baseline | A1, A3, A12 | 1–2 |
+| [1A](#slice-2-phase-1a-reopen-the-security-release) | Restore dependency and release checks | A1, A2, A7, A12 | 2–3 |
+| [1B](#slice-3-phase-1b-protect-material-and-correct-study-results) | Protect saved work and repair grading and navigation | A4–A8 | 3–5 |
+| [2](#slice-4-phase-2-isolate-accounts-and-limit-spending) | Isolate accounts and enforce budgets | A1, A3, A5, A6 | 5–8 |
+| [3](#slice-5-phase-3-make-ingestion-recoverable) | Recover interrupted processing | A7, A9, A10, A11 | 5–8 |
+| [4](#slice-6-phase-4-verify-coverage-and-source-quality) | Measure coverage and verify sources | A8, A9 | 5–8 |
+| [5](#slice-7-phase-5-simplify-the-application-and-qualify-a-pilot) | Simplify the UI and qualify a pilot | A6, A7, A10–A12 | 4–7 |
+| [6](#slice-8-phase-6-test-a-daily-review-loop) | Test a daily recall workflow | A4–A6, A9 | 5–10 |
+| [7](#slice-9-phase-7-choose-one-expansion) | Evaluate one product extension | Pilot evidence | Estimate after Phase 6 |
 
-## Phase 0: Decisions and damage control (1–2 hours)
+Allow **30–51 focused days through Phase 6** for one developer. This is a planning range. Re-estimate after the schema review and worker trial. It excludes waiting for provider access, migration windows and pilot observation.
 
-1. **Limit exposure.** The live backend has no auth. Until Phase 1 is deployed, pause the Render service, or keep only demo content in the database. If the Google billing setup allows it, put a spend cap or low quota on the Gemini key.
-2. **Kill the cookie session.** Delete `YOUTUBE_COOKIES` from Render's env vars, then sign that browser session out in the Google Account (Security → Your devices) so the stored cookies stop working.
-3. **Pick the product angle.** Recommended: spaced repetition as the core loop. Other angles (coding tutorials, bilingual cards) plug into it later.
-4. **Decide the backend.** Recommended: keep FastAPI, with the browser calling it directly (no Next.js proxy). Go all-TypeScript only if one deployment matters more than Python's PDF/eval tooling. Write both decisions down; they drive Phases 4–6.
+**Proposed release policy.** Keep development private with synthetic data through Phase 2. Apply urgent containment immediately if a deployment is exposed. Passing Phase 1 alone does not authorize a public release. Use an isolated staging environment for Phases 3–5. Decide whether to invite a limited pilot after Phase 5. A broader rollout needs a separate decision based on pilot evidence.
 
-## Phase 1: Security hotfix (1 day, deploy immediately)
+**How to use this plan.** Each slice covers one phase. Split the numbered tasks into reviewable changes. Record a failing regression before repairing a bug, rerun it on the same fixture afterwards, and retain dated results against the candidate revision. Require independent review before merging. Keep credentials and user material out of evidence. Proposed paths and commands below describe future deliverables.
 
-1. **Patch Next.js** to 15.5.26 (exact pin), with a matching `eslint-config-next`.
-2. **Remove unused npm packages:** `youtube-caption-extractor`, `youtube-transcript-api` and its `.d.ts`, `embla-carousel-react` and `carousel.tsx`, `@radix-ui/react-label` (`label.tsx` imports from `radix-ui`).
-3. **Close the debug holes.** Delete `/test-youtube`, `/test-process`, `/test_chat_insert`. Replace the traceback in the flashcard 500 response with a generic message plus `logger.exception(...)`.
-4. **Fix backend dependencies.** Remove `nltk`; upgrade `fastapi` (patched starlette) and `python-multipart`; run `pip-audit` until clean.
-5. **Remove the duplicate study-progress routes from `content.py`.**
-6. **Stop the retry storm.** Client: `fetchWithRetry` retries only GET. `ai_service`: retry only on 429/5xx with backoff, never on 4xx.
+Proof levels indicate the minimum evidence. L1 covers automated checks. L2 exercises the real interface. L3 also reads the result back through a separate path. L4 demonstrates the same scenario failing on the baseline and passing after the repair. For new functionality use L3. Use L4 for each regression even when the wider phase calls for L3.
 
-Done when: `npm audit --omit=dev` shows no critical or high issues, `pip-audit` is clean, `/test-*` return 404, and the dashboard shows no 500s.
+## Slice 1. Phase 0. Establish a recoverable baseline
 
-## Phase 2: Make it reproducible (2–3 days)
+Production inspection and recovery checks require authorized infrastructure access. Record unavailable facts as unknown.
 
-1. **Python tooling.** `uv` with `pyproject.toml`, `.python-version` (3.13) and `uv.lock`; drop `requirements.txt`. Dev deps: pytest, pytest-asyncio, ruff, pip-audit.
-2. **Database as code.** `npx supabase init`, `supabase link`, `supabase db pull` to capture the live schema as migration #1. Delete the SQL from `docs/`. Use `supabase start` for a local database.
-3. **Configuration.** Model IDs only from settings (`gemini-3.8-flash` or `gemini-3.5-flash-lite`, plus the embedding model). At startup, call `client.models.get()` for each and fail fast. Upgrade google-genai to 2.x here and re-test every flow.
-4. **Logging.** `logging.config.dictConfig` once in `main.py`; delete the ad-hoc log files and `backend/logs/`.
-5. **Formatting and hooks.** `ruff format` and one frontend formatter, via pre-commit.
-6. **CI (GitHub Actions).** Backend: `uv sync --frozen`, ruff, pytest, pip-audit. Frontend: `npm ci`, lint, `tsc --noEmit`, `next build`, `npm audit --omit=dev --audit-level=high`. Dependabot or Renovate weekly.
-7. **README.** Rewrite Getting Started; replace the API table with a link to FastAPI's `/docs`.
+- Depends on: none
+- Files: `docs/`, `README.md`, `backend/app/models/schemas.py`, `frontend/src/types/index.ts` and proposed `supabase/migrations/`.
+- Change: establish what is running and how to reproduce it before changing data.
+- User sees: a restricted demo while ownership and recovery remain unverified.
 
-Done when: a fresh clone runs locally in 15 minutes using only the README, and CI is green.
+### Tasks
 
-## Phase 3: Delete and dedupe, no behavior change (2 days)
+1. Inventory the frontend, API, database and storage environments. Record deployed commits, runtime versions, public entry points, backup schedule and configuration **names**. Verify the local `v0-legacy` reference and the audited hotfix revision separately from deployment status.
+2. If a public installation has no ownership checks, restrict it to approved operators or suspend access. Check the provider budget. Retire any personal YouTube session used by the server and revoke that session at its source. Keep a transcript paste option in the design.
+3. Capture a schema-only baseline from an authorized database. Review table and ID types, constraints, cascades, grants, RLS policies, storage rules, extensions, vector dimensions, indexes and `match_chunks`. Compare with historical SQL and both API type definitions. Exclude data, secrets and environment-specific roles from version control.
+4. Recreate the schema locally. Seed synthetic content, cards, questions, chunks, progress and messages. Record how to back up and restore in an isolated target. Decide how to quarantine legacy rows with unknown owners before migration.
+5. Document clean setup prerequisites, the current failing checks and any external blockers. Confirm whether the next milestone is a private tool or a hosted pilot. The remaining plan assumes a hosted pilot.
 
-1. **Pure deletions:** everything in audit §4's dead-code table (dead functions/schemas/types, unused CSS, create-next-app SVGs, duplicate 780 KB favicon, `implementation_plan2.md`, the 7 script-style tests, broken `tools/` scripts).
-2. **One of each.** One video-ID parser per language; size limits and magic numbers in a constants module.
-3. **One pipeline.** Merge the three background tasks into one `ingest(content_id, source)`; merge flashcard/quiz generation into one helper.
-4. **Remove the proxy layer.** `api.ts` calls FastAPI via `NEXT_PUBLIC_API_URL`; delete 12 of 13 route files (keep `process-video` until Phase 6).
-5. **Frontend components.** Extract `ActivityCard`, `StatCard`, `StatusBadge`, `PageHeader`, `EmptyState`.
+### Acceptance criteria
 
-Done when: ESLint and vulture report nothing unused, and every flow behaves exactly as before.
+- [ ] Each environment has a recorded revision or an explicit unknown with a named verification step. Unverified public access remains restricted.
+- [ ] Migrations recreate an empty local database. Seeded IDs round-trip through the API, or a documented adapter reconciles the types before dependent work begins.
+- [ ] A restore rehearsal preserves row counts, sample relationships and a known vector search result. No customer data is copied into the repository.
 
-## Phase 4: Auth and data ownership (3–4 days)
+### Verification and rollback
 
-1. **Sign-in.** Supabase Auth via `@supabase/ssr` (magic link plus Google).
-2. **Ownership column.** Migration adding `user_id uuid not null references auth.users` to every table; backfill existing rows to the owner's account.
-3. **RLS on every table:** `user_id = (select auth.uid())`. Storage bucket policies too.
-4. **Authenticate FastAPI.** A `get_current_user` dependency verifies the Supabase JWT (JWKS); per-request Supabase client with the user's token so RLS enforces ownership. Service-role key only in the worker (Phase 5).
-5. **Rate limits and daily quotas** per user on ingest, generate and chat.
-6. **Quiz answers.** Stop sending `correct_answer` before submission; grade per answer on the server.
-7. **Prompt-injection basics.** Retrieved text goes in the user turn, fenced and marked as data; disable image rendering in ReactMarkdown.
+- Proof: L3. Run `supabase db reset` **only on a disposable local instance**. Load the fixture, restore it into a second disposable target and compare counts, a known content read and search results.
+- Rollback: discard disposable targets and revert the proposed migration files. Keep restrictions in place until access is verified. Never reset a linked deployment.
 
-Test: two users; an automated test against local Supabase asserts user B gets zero rows or 404 for all of A's content.
+## Slice 2. Phase 1A. Reopen the security release
 
-Done when: unauthenticated calls return 401, the cross-user test passes, and the web process has no service-role key.
+Dependency work can start during the inventory. Keep the release on hold until recovery is verified.
 
-## Phase 5: Backend core rebuild (~1 week)
+- Depends on: slice 1
+- Files: `frontend/package*.json`, `backend/requirements.txt`, proposed `backend/pyproject.toml` and `backend/uv.lock`, `backend/tests/`, `backend/app/main.py`, `backend/app/routers/`, `.github/workflows/` and `README.md`.
+- Change: make clean installs, security checks and failure reporting repeatable.
+- User sees: actionable failures without stack traces and a setup guide that matches the application.
 
-1. **Async everywhere:** `client.aio` for Gemini and the async Supabase client.
-2. **An LLM layer (`app/llm.py`)**: `generate_json(schema)` (Pydantic `response_schema`), `stream_text()`, `embed(texts, task)` with `output_dimensionality=768`. Timeouts, retries only on 429/5xx with backoff and jitter, token-usage logging, and a fake for tests.
-3. **Validate every AI output** (4 unique options, `correct_answer` among them, valid difficulty). On failure, retry once with the error, then fail the job cleanly.
-4. **Durable jobs.** `jobs` table (status, step, progress, attempts, error, lock timestamp); worker process claims with `SELECT … FOR UPDATE SKIP LOCKED`, retries with backoff, re-queues stale locks. API only enqueues. Needs an always-on host (compare current pricing).
-5. **Real progress** via Supabase Realtime on the job row (or a small `/jobs/{id}` poll).
-6. **Whole-document generation.** Count tokens; under a budget (~200k), send the full text; above it, map-reduce over sections.
-7. **Retrieval.** Drop `ivfflat`; exact search filtered by a btree index on `content_id`. Store embedding model name and dimension per chunk.
-8. **Chat reliability.** Newest-first history then reverse; SSE `error` event on failure; save assistant message only when complete (or mark partial).
+### Tasks
 
-Done when: five concurrent generations don't slow `/health`; killing the worker mid-job leads to the job resuming; no unvalidated AI output reaches the database.
+1. Patch the supported Next.js line with its matching lint preset. Resolve `source-map-js` and `semver` findings and review the PostCSS override. Use the current registry result to pick versions. Evaluate any major upgrade separately.
+2. Pin the Python runtime and lock transitive dependencies. Separate runtime, tests and diagnostic tools. Use one dependency source and generate a requirements export only if the host requires it. Compare a clean runtime with the eight local advisory matches in A2.
+3. Move the legacy `test_api`, `test_fetch`, `test_generate`, `test_models`, `test_process`, `test_regex` and `test_yt` scripts out of default discovery. Retain useful cases as assertions with fixtures. Remove import-time network calls and keep live provider smoke tests opt-in.
+4. Add CI for frozen installs, Python lint, pytest, dependency scans, frontend lint, type checking, component tests and a production build. Schedule dependency checks. Preserve the 28 existing cases, including debug routes, retry limits and fractional progress.
+5. Centralize sanitized errors and logging. Remove raw database text from ingestion responses. Set server-side byte, transcript, chat and concurrency limits. Reject oversize input before expensive work. Keep liveness separate from readiness for missing configuration or an unavailable database.
+6. Correct the README setup, models, API discovery, upload limits and feature list. Verify both configured model IDs with a small authorized staging request before release. Keep unit tests independent of credentials.
 
-## Phase 6: Ingestion v2 (3–4 days)
+### Acceptance criteria
 
-1. **YouTube via Gemini's native URL input** (preview; public videos only; 8 h/day free tier). Ask for JSON transcript segments with start seconds plus chapters; title from oEmbed. Spot-check against real captions, cap length (e.g. 90 min), keep a "paste transcript" fallback. Delete both scrapers and all cookie code.
-2. **PDF.** Browser uploads straight to Supabase Storage (`{user_id}/{content_id}.pdf`, signed upload URL); API receives only the path. Worker extracts with PyMuPDF; pages without a text layer go to Gemini document understanding.
-3. **Keep the metadata:** `start_s`/`end_s` or `page` on every chunk.
-4. **Re-embed everything** with the chosen embedding model as a one-off job (cheapest time to move to `gemini-embedding-2`; check the normalization guidance for reduced dimensions).
+- [ ] Clean installs use the committed locks without changes. The runtime Python audit is clean and the production npm tree has zero high or critical findings. Record dispositions and review dates for lower-severity and tooling findings.
+- [ ] Default tests pass offline with no real credentials. CI runs on a clean checkout, including the frontend production build. A second developer can start the seeded app using the README.
+- [ ] Removed routes return 404, routes remain unique and a transient failure never causes a second client POST or DELETE. Permanent provider errors stop on the first call. A transient generation failure stops within three attempts.
+- [ ] With the database disabled, readiness returns 503 and liveness stays 200. Restoring it recovers readiness. Oversize requests produce 413 before provider use. Forced failures disclose no internal exception text.
+- [ ] A seeded dashboard loads without unexpected 5xx responses. Record staging model and deployment checks separately from local CI.
 
-Done when these work from the deployed worker: five test videos (one in Hindi), a scanned PDF, a 30 MB PDF.
+### Verification and rollback
 
-## Phase 7: Frontend repair (3–4 days)
+- Proof: L4 for regressions. Compare the [audit commands](AUDIT.md#verification-record) on baseline and candidate. On the candidate run `uv sync --frozen`, `uv run pytest` and `pip-audit` against the exported runtime lock. In `frontend/` run `npm ci`, `npm run lint`, `npx tsc --noEmit`, the new test script, `npm run build` and `npm audit --omit=dev --audit-level=high`. Check readiness twice during a staged outage and recovery.
+- Rollback: restore the previous compatible lock pair and build in staging. Keep access restricted if that version has open advisories. Never revert to public exposure to restore availability.
 
-1. **Data fetching** with TanStack Query; fetch only the fields each view needs.
-2. **Quiz** as a `useReducer` state machine (fixes the lost last answer); Vitest unit tests.
-3. **Flashcards.** Clamp the next index inside the state setter; reset swipe tracking on touchstart and ignore taps; `error.tsx` per route segment.
-4. **Chat.** `memo` bubbles, throttle auto-scroll; `@plugin "@tailwindcss/typography";` and `remark-gfm`; numbered source chips; confirm before clearing; textarea with Shift+Enter.
-5. **Layout and assets.** `relative` on the thumbnail wrapper; font via `next/font` only; image optimization with `remotePatterns`, `hqdefault` thumbnails.
-6. **Accessibility.** Real buttons/links, keyboard-operable upload, labels on icon buttons, shortcuts scoped to their component; check with axe or Lighthouse.
-7. **Honest UX.** Progress and errors from the jobs table, with a Retry button.
-8. **Upgrade to Next.js 16** as its own PR, using the upgrade codemod.
+## Slice 3. Phase 1B. Protect material and correct study results
 
-Done when a Playwright happy path (upload PDF → flashcards → quiz → chat) passes in CI, and main pages score ≥95 on Lighthouse accessibility.
+Use the captured schema and the test harness to add safe replacement. Ownership follows in Phase 2.
 
-## Phase 8: Quality gates (start alongside Phase 5, then ongoing)
+- Depends on: slice 1, 2
+- Files: `backend/app/routers/{flashcards,quiz,study_progress}.py`, `backend/app/models/schemas.py`, `backend/app/services/{rag_service,vector_store}.py`, `frontend/src/app/study/[id]/`, `frontend/src/hooks/`, migrations and test fixtures.
+- Change: make generation atomic, grading authoritative and state transitions predictable.
+- User sees: a failed regeneration leaves the previous set usable. The final answer counts, taps flip cards and incomplete chat replies are labeled.
 
-- **Tests:** pytest units (chunker, validators, LLM layer with the fake); integration tests against local Supabase for RLS and jobs; one Playwright end-to-end test.
-- **RAG evaluation:** `backend/evals/` with 3 documents × 15 questions tagged with the answering chunk/timestamp; measure top-5 hit rate; rerun on every prompt, chunking or model change.
-- **Cost tracking:** tokens per job and per user.
-- **Error tracking (optional):** Sentry free tier.
+### Tasks
 
-## Phase 9: Features, in this order
+1. Add malformed-output, failed-write and concurrent-regeneration tests against a disposable database. Require nonempty fields, allowed difficulties, distinct questions, four unique options and one answer among them. Validate the entire set before writing.
+2. Save immutable set versions with stable item IDs. Insert and activate a complete version in one transaction. Reject stale concurrent updates or serialize them. Deduplicate retries with a request ID. Keep old versions reachable by existing attempts.
+3. Fix the stale quiz callback. Bind submissions to one quiz version. Send no answer key or explanation before grading. Return stored question IDs, one rounding rule and a persisted result. Replace local fallback grading with retry that preserves selected answers.
+4. Bound navigation inside the state update, cancel pending transitions on deck change and reset touch coordinates on every gesture. Separate taps, horizontal swipes and vertical scroll. Scope shortcuts to active controls. Remove fabricated completion percentages. Preserve legacy totals separately from recall data.
+5. Distinguish retrieval failure, zero matches, generation interruption and persistence failure. Load the newest ten messages in chronological order. Require an explicit terminal event for success. Handle an incomplete stream and let the learner retry without duplicate messages.
+6. Replace timer-based upload claims and hardcoded quota diagnoses with truthful pending, unavailable and failed states. Stop overlapping polls and distinguish a temporary network outage from a failed processing job.
 
-1. **Spaced repetition with FSRS.** Per-user card-state table plus review log; schedule on the server with the `fsrs` PyPI package; Again/Hard/Good/Easy and a "Due today" queue on Home. Replaces `flashcards_reviewed`. Regenerating a deck adds or soft-deletes cards, never wipes review history.
-2. **Citations that jump.** Embedded YouTube player seeking to the cited timestamp; pdf.js viewer on the cited page.
-3. **Better quizzes.** Whole-document coverage, explanation per wrong option, rubric-graded short answers; missed concepts become FSRS cards.
-4. **Better chat.** History-aware query rewriting; hybrid search (Postgres full-text + vector, reciprocal rank fusion); ingestion-time summary for "summarize" questions.
-5. **The angle feature:** code extraction from tutorials, or teach-back mode.
+### Acceptance criteria
 
-Track return rate: a simple `events` table; watch day-1 and day-7 returns.
+- [ ] With old material present, an empty item, invalid answer, failed insert or second simultaneous activation never produces a missing or mixed set. A retry of one request creates one active version. Historical attempts still resolve.
+- [ ] In one-question and eight-question fixtures, a correct final choice earns 1/1 and 8/8. Question 42 returns ID 42. A failed submission keeps the selections. A retry creates one saved result visible after reload.
+- [ ] Repeated input never leaves the bounds of a two-card deck. A stationary tap advances zero cards, a valid swipe advances one, and changing decks clears stale transitions.
+- [ ] A 12-message fixture supplies messages 3–12. Injected retrieval, model, storage and premature end-of-stream failures never display a completed saved answer. A genuine zero-match result remains distinguishable.
+- [ ] Progress counts and error messages agree with persisted facts. A temporary poll failure recovers without marking the document permanently failed.
 
-## Timeline at a glance
+### Verification and rollback
 
-| Phase | Focused days | Outcome |
-|---|---|---|
-| 0 Decisions | <1 | Exposure limited, direction set |
-| 1 Hotfix | 1 | No known critical vulnerabilities, no debug endpoints |
-| 2 Reproducible | 2–3 | Clone → running in 15 minutes, CI green |
-| 3 Cleanup | 2 | ~800 fewer lines, same behavior |
-| 4 Auth | 3–4 | Per-user data enforced by RLS |
-| 5 Core rebuild | ~5 | Async, durable jobs, validated AI output |
-| 6 Ingestion v2 | 3–4 | YouTube works from cloud IPs, any PDF size |
-| 7 Frontend | 3–4 | Audit §1 bugs gone, accessible, end-to-end tested |
-| 8 Quality | ongoing | RAG evaluation and tests guard every change |
-| 9 Features | open-ended | Spaced repetition first |
+- Proof: L4. Reproduce A4–A8 on the old revision with synthetic fixtures. Run the same provider stubs, database transaction tests and browser interactions on the candidate. Reload each page and compare active version, score and messages with stored rows.
+- Rollback: disable regeneration and new submissions if consistency fails. Repoint reads to the last complete version. Keep attempts and new records for reconciliation.
 
-Phases 0–7: roughly 4–5 focused weeks.
+## Slice 4. Phase 2. Isolate accounts and limit spending
+
+Build on the captured schema and versioned study records.
+
+- Depends on: slice 1, 2, 3
+- Files: `supabase/migrations/`, `backend/app/database.py`, authentication dependencies, all routers, `frontend/src/lib/api.ts`, `frontend/src/app/api/` and sign-in pages.
+- Change: enforce identity and ownership at the API, database, storage and job boundaries.
+- User sees: a private library, personal attempts and clear limits on expensive operations.
+
+### Tasks
+
+1. Choose the session boundary before removing proxy routes. Document token verification, expiry, sign-out and cookie protections where applicable. Verify identity on FastAPI requests even when a Next.js route forwards them.
+2. Add owner references in stages. Map known owners, quarantine ambiguous records, reconcile counts, then enforce required ownership and parent-child consistency. Include material versions, attempts, reviews, messages, chunks, objects and future jobs.
+3. Apply RLS and grants for every operation, including search RPCs and storage. Use a user-scoped client for web traffic. Remove privileged credentials from the web process and minimize worker privileges.
+4. Define per-user and global budgets for upload size, daily tokens, requests and concurrent work. Reserve usage atomically before dispatch, release abandoned reservations and reconcile actual costs. Define what happens when quotas reset.
+5. Add local integration tests with two accounts and anonymous sessions. Exercise reads, writes, generation, history deletion, search and storage through each supported access path. Verify sign-out clears cached private views.
+
+### Acceptance criteria
+
+- [ ] Protected requests without a valid session return 401. Account B can neither see nor change account A's rows, results or files. Both accounts can still use their own material.
+- [ ] The migration reconciles all original records to verified owners or quarantine. No unexplained row loss or cross-owner references remain.
+- [ ] Web requests work without service-role credentials. Search and storage tests enforce the same ownership rules as ordinary tables.
+- [ ] At a test quota of two jobs, three concurrent distinct submissions admit at most two. The excess receives 429 and no provider call. Replaying a request spends once. Usage resets as documented.
+
+### Verification and rollback
+
+- Proof: L3. Reset local Supabase, seed A and B, run the ownership and quota matrix against real policies and inspect both accounts' records and provider call counts after reload. Use L4 for access regressions.
+- Rollback: disable new writes and keep access restricted. Restore the last verified owner map or roll forward with a corrective migration. Never switch off RLS as a fallback.
+
+## Slice 5. Phase 3. Make ingestion recoverable
+
+Verify that the chosen host can run a worker and estimate its idle cost first.
+
+- Depends on: slice 4
+- Files: `backend/app/routers/content.py`, `backend/app/services/`, proposed worker and jobs migrations, `frontend/src/app/api/process-video/`, `frontend/src/hooks/use-content-status.ts` and upload views.
+- Change: put PDF, video and pasted transcript processing behind one durable workflow.
+- User sees: real processing steps, a useful failure reason and safe retry or cancellation.
+
+### Tasks
+
+1. Define queued, running, succeeded, failed and cancelled states. Persist owner, input version, request ID, stage, attempts, lease expiry and safe error code. Enqueue atomically with the content record. Claim jobs exclusively and recover expired leases.
+2. Build source adapters that preserve original text, language, segment times and page numbers. Keep translation separate from the original. Verify any replacement YouTube path on the deployment host before retiring the existing one. Support pasted transcripts when captions are unavailable.
+3. Use short-lived, owner-limited upload authorization. Validate owner, actual bytes, file format, page count and extracted size before processing. Specify limits in one place. Give image-only PDFs a clear unsupported result until an approved OCR path is tested.
+4. Split extraction, chunking, embedding and publication into repeatable stages. Check vector count and dimensions before insertion. Deduplicate by content version and chunk index, discard incomplete versions and publish ready status only after all checks pass.
+5. Use asynchronous network clients or bounded execution for synchronous work. Isolate CPU-heavy PDF processing. Add timeouts, cancellation, backoff and retry ceilings. Stop permanent failures promptly. Record stage latency and usage without user text.
+6. Poll a small authorized job resource with a deadline and backoff. Show actual stage, retry eligibility and cancellation. Define retention and cleanup for failed, cancelled and deleted content.
+
+### Acceptance criteria
+
+- [ ] Submit a text PDF, an image-only PDF, an English video, a Hindi video and a pasted transcript. Each reaches its documented outcome. Translation preserves original text and source locations.
+- [ ] Files just below and above the configured limit respectively succeed and fail as documented. An unauthorized object cannot be processed. No provider call is made for a rejected upload.
+- [ ] Interrupt the worker after a partial batch. After lease expiry exactly one worker resumes. There is one complete set of chunks, no duplicates and no stranded job. A short embedding batch cannot yield ready status.
+- [ ] Retrying, cancelling and deleting do not revive obsolete versions. Cleanup removes abandoned objects within the documented retention window.
+- [ ] Record idle and loaded readiness latency on the same staging host. With five concurrent jobs, no readiness request times out and p95 stays within the budget agreed before the run.
+
+### Verification and rollback
+
+- Proof: L3. Run the fixture matrix on staging with approved sample inputs. Stop only the test worker by PID, restart it, then compare the UI, job history, chunk counts and storage objects. Use L4 for interrupted-work regressions.
+- Rollback: pause new submissions, drain or release leases and restore the previous compatible worker. Preserve input objects, job IDs and last complete content versions for replay.
+
+## Slice 6. Phase 4. Verify coverage and source quality
+
+Use the source locations, immutable versions and usage measurements from Phase 3.
+
+- Depends on: slice 5
+- Files: `backend/app/services/{ai_service,embedding_service,chunking_service,rag_service,vector_store}.py`, `backend/app/prompts/`, generation routers, chat sources and proposed `backend/evals/`.
+- Change: measure what each study set covers and make answers traceable to the original source.
+- User sees: coverage information, clickable page or time references and clear limits when the source cannot answer a question.
+
+### Tasks
+
+1. Build a labeled evaluation set using approved fixtures. Start with three documents and 15 questions per document, including late sections, multilingual material and unsupported questions. Record expected passages, pages or timestamps and valid alternatives.
+2. Capture baseline top-five retrieval hit rate on answerable questions, abstention on unsupported questions, citation accuracy, section coverage, latency and cost. Record thresholds and the evaluation version before comparing candidates.
+3. Consolidate generation, streaming and embedding settings behind one client interface. Validate structured responses, budget input and output tokens, limit repair attempts and tag usage by model and task. Test SDK or model changes independently.
+4. Replace prefix truncation with section-aware allocation under a declared budget. Preserve original offsets across whitespace normalization and translation. Detect duplicates and include source references on questions and cards. Expose omitted sections when full coverage is impossible.
+5. Treat documents and history as untrusted content, separate from system instructions. Disable unsolicited remote images. Return stable source IDs, previews and exact locations. Open the right page or seek to the matching segment. Fall back to the excerpt if playback is unavailable.
+6. Persist embedding model, dimension and preprocessing version. Compare filtered exact retrieval with any proposed index or model using the same fixtures. If a change wins, build a separate index, verify it, then switch reads. Keep the old index during the rollback window.
+
+### Acceptance criteria
+
+- [ ] The evaluation report gives numerators, denominators, costs and timings for baseline and candidate. Each agreed threshold passes. Unsupported questions are scored separately from retrieval outages.
+- [ ] A long fixture with unique facts in the first, middle and final sections generates material from all three when the budget permits. A deliberately constrained run reports the omissions.
+- [ ] Every reference in the annotated smoke set opens the expected passage, page or segment. A whitespace-heavy sample maps back to the original text. Instructions embedded in a fixture cannot override the requested task or cause remote image loading.
+- [ ] Invalid structured responses never publish. Mixed embedding versions are rejected or isolated. Any migration has a measured benefit and a tested switch back to the old version.
+
+### Verification and rollback
+
+- Proof: L3. Run the proposed evaluation suite on both configurations with identical fixtures. Save the comparison, inspect cited passages in the viewer and replay one failed generation. Use L4 for the 15,000-character cutoff case.
+- Rollback: restore the previous prompt, model and index selection together. Keep both sets of metadata and any previously published study material.
+
+## Slice 7. Phase 5. Simplify the application and qualify a pilot
+
+Keep the session, job and source contracts established in Phases 2–4.
+
+- Depends on: slice 4, 5, 6
+- Files: `frontend/src/app/`, `frontend/src/components/`, `frontend/src/hooks/`, `frontend/src/lib/`, `frontend/src/types/`, backend read endpoints, CI, `README.md` and deployment notes.
+- Change: reduce unnecessary data transfer and prove the main workflows on desktop and mobile.
+- User sees: faster library views, accessible controls and recoverable failures across the study workflow.
+
+### Tasks
+
+1. Add a paginated metadata endpoint with a three-item home query, plus a study overview containing only status and aggregates. Fetch source bodies, decks and messages on demand. Define cache invalidation upon mutation, account change and sign-out.
+2. Compare the API schema to client types. Resolve ID, nullable field, card and citation mismatches. Add contract tests. Retain a proxy only where it performs a documented session, processing or streaming function. Test errors and cancellation through the chosen path.
+3. Separate page state, presentation and data loading. Add route error boundaries, empty states, keyboard-accessible uploads and controls, explicit destructive-action confirmation and visible focus. Prevent global shortcuts from capturing form input.
+4. Remove verified unused helpers, imports, assets and redundant font loading. Consolidate shared generation and ingestion logic once regression tests cover it. Archive contradictory implementation instructions and link current setup, migration, deployment and recovery procedures.
+5. Add browser tests to CI. Cover a successful PDF study session and failure paths for expired sessions, unavailable captions, retry, offline submission and interrupted chat. Evaluate a Next.js major upgrade separately from the UI refactor.
+6. Define pilot capacity, error and spend thresholds, monitoring owners and a stop procedure. Rehearse restoring a release with a compatible database. Review open findings and document the go or hold decision.
+
+### Acceptance criteria
+
+- [ ] With a large seeded library, Home requests at most three summaries and library pages respect the page size. Neither response contains `raw_text`. The overview loads without fetching full history, answer keys or decks. Record before and after request counts and bytes.
+- [ ] A browser test signs in, uploads a PDF, waits for readiness, reviews cards, submits a quiz, follows a citation, reloads and verifies saved results. Repeat on a mobile viewport and test navigation with keyboard only.
+- [ ] The failure matrix preserves existing work and gives a recovery action. No critical or serious automated accessibility findings remain on the tested pages. Manual checks cover focus, gestures and shortcut conflicts.
+- [ ] Clean CI, production build, current dependency scans, two-account isolation, staging provider checks and restore rehearsal all pass on the candidate. No P0 or P1 finding is open for an enabled workflow. Record pilot scope and stop conditions before inviting anyone.
+
+### Verification and rollback
+
+- Proof: L3. Run the new Playwright suite against a seeded staging build, inspect network responses, reload the saved attempt and check its database row. Attach accessibility results, deployment revision and restore timings to the release decision.
+- Rollback: stop new invitations, disable the affected route or feature and restore the last compatible build. Keep authenticated access, quota controls and stored work intact.
+
+## Slice 8. Phase 6. Test a daily review loop
+
+Spaced repetition is a proposed direction. Begin only after pilot approval.
+
+- Depends on: slice 7
+- Files: proposed review migrations, backend review service and endpoints, home and flashcard pages, test fixtures and product measurement notes.
+- Change: schedule reviews from explicit recall feedback and preserve learning history across regeneration.
+- User sees: a due queue, an explanation of when each card returns and a way to revisit the source of a missed concept.
+
+### Tasks
+
+1. Store review events by learner, card, timestamp and unique request ID. Distinguish new, due, suspended and retired cards. Define how changed cards relate to earlier versions. Do not convert legacy view counts into successful recalls.
+2. Compare a simple review schedule with FSRS using fixed timestamps and documented ratings. Select one scheduler, record its version and compute due dates on the server. Define timezone and overdue behavior.
+3. Build a due-today queue with Again, Hard, Good and Easy actions, keyboard equivalents, source links and clear empty states. Let learners review suggested cards from missed questions before adding them.
+4. Keep review history when a set is regenerated. Deduplicate concurrent submissions. Define how a learner exports or deletes study history and how event retention works.
+5. Define the pilot cohort and observation window before collecting data. Measure first review, day-one and day-seven return, due reviews completed, later recall and cost per returning learner. Keep analytics free of raw documents and messages.
+
+### Acceptance criteria
+
+- [ ] Fixed-clock tests verify due dates for all ratings, repeated submissions, day boundaries and overdue cards. A retry changes the schedule exactly once. A second account cannot see the queue.
+- [ ] Opening or flipping a card produces no recall event. An explicit rating persists after reload and on a second device. Regeneration keeps historical reviews and excludes retired cards from the queue.
+- [ ] A missed quiz question can produce a source-linked suggestion without silently adding a duplicate. Export and deletion checks account for reviews, scheduling state and retained events.
+- [ ] A pilot report includes cohort size, observation period, denominators and cost. Wait for the day-seven window before reporting returns. Record whether to continue, revise or stop. Do not equate return rate with improved recall.
+
+### Verification and rollback
+
+- Proof: L3. Seed two learners and a fixed clock, rate cards, advance time, replay a request, regenerate the deck and compare the queue and event log across sessions. Verify pilot aggregates against synthetic events first.
+- Rollback: disable scheduling and new event collection while keeping ordinary study access. Preserve review events so due dates can be recomputed.
+
+## Slice 9. Phase 7. Choose one expansion
+
+This phase is optional. Proceed only if the pilot reveals an unmet learner need.
+
+- Depends on: slice 8
+- Files: a proposed experiment brief in `docs/`, the selected workflow, its evaluation fixtures and feature flag.
+- Change: test one hypothesis before committing to a larger product expansion.
+- User sees: one opt-in enhancement for a specific learning problem.
+
+### Tasks
+
+1. Compare bilingual revision, coding tutorials, teach-back and cross-document study against pilot feedback, data sensitivity, source fidelity, operating cost and engineering effort. Select one option or defer the phase.
+2. Specify the learner group, baseline task, primary learning outcome, minimum improvement, maximum cost, duration and stop conditions. Set those values before opening the trial.
+3. If approved, ship only the smallest reversible workflow to the pilot cohort. Reuse ownership, source references, budgets and review history. Compare the original and proposed workflows on the same learning objective.
+
+### Acceptance criteria
+
+- [ ] A recorded decision names the problem and evidence for the selected option, or explains why expansion was deferred.
+- [ ] For a trial, the existing privacy, cost, source and regression checks pass. The flag can be disabled without altering existing decks or reviews.
+- [ ] The final comparison reports sample size, learning outcome, cost and limitations against the preset criteria. Expand only after an explicit decision. An inconclusive result leaves the experiment off.
+
+### Verification and rollback
+
+- Proof: L3 for a trial. Exercise the same fixture with the flag off, on and off again. Verify the stored history remains intact and compare the measured outcomes with the brief. A deferred phase requires only the decision record.
+- Rollback: turn off the experiment, stop additional collection and apply the stated retention policy. Leave the core study loop available.
