@@ -4,7 +4,7 @@
 
 ## Release gates
 
-- [ ] Environment and containment. GitHub has deployment records, but operator-only access remains unproved. The owner confirmed Standard Protection on the Vercel backend. Restrict or suspend exposed services with explicit approval.
+- [ ] Environment and containment. Supabase is paused. Render and both Vercel projects still need separate access checks and containment. The owner confirmed Standard Protection on the Vercel backend.
 - [x] Empty rebuild and sample identifiers. The migration recreated the application schema on an empty local database. FastAPI serialized restored IDs 41 and 42 with an in-memory substitute for the database client. Live PostgREST transport and grading were outside this check.
 - [x] Synthetic recovery. The local archive restored nine rows, the expected links, sequence state and search results. Eight groups of restored catalog metadata matched the hosted project.
 
@@ -49,6 +49,14 @@ Backend configuration names in backend/app/config.py are SUPABASE_URL, SUPABASE_
 The [audit](AUDIT.md#a2-the-dependency-release-check-has-expired) records a failed production npm audit and an outstanding Python audit. No fresh vulnerability scan, production build, clean install or dependency changes in this phase. For a fresh checkout use the observed runtimes, npm ci in frontend and a new virtual environment with backend/requirements.txt. Transitive Python versions may drift. The rehearsal uses Docker Desktop with the desktop-linux context and the backend virtual environment. The first run requires access to the pinned public image.
 
 ## Hosted inspection and containment
+
+### Supabase paused on 16 December 2026
+
+The owner authorized an interruption. The Supabase plugin matched the previously inspected Learning Platform project on the Free plan and listed no branches. The pause request succeeded. The project was ACTIVE_HEALTHY before the pause. Both get_project and list_projects then showed PAUSING and finally INACTIVE at 17:09:35 UTC. The local readback is in `.proof/supabase-pause-20261216.json`. No production SQL changes, restores or deployments were made. The application recovery proof at 53db978 remains separate from this service status check.
+
+The pause blocks service while the project is inactive. It leaves the existing grants in place. Keep it paused while securing Render and Vercel. Verify which project each backend uses, plan how to prevent public exposure during recovery and obtain owner approval before resuming. Review recovery by 1 March 2027. The [current pausing guide](https://supabase.com/docs/guides/platform/free-project-pausing) says one year. The [earlier policy](https://supabase.com/changelog/27497-paused-free-plan-projects-are-restorable-for-90-days) and plugin documentation say 90 days. The review date is a precaution. The plugin does not show the project-specific deadline or verify backup availability.
+
+### Findings before the pause
 
 The Supabase plugin found one matching project named Learning Platform, the repository's former name. Its six public tables and search function match the application. On December 16 the plugin reported ACTIVE_HEALTHY and image 17.6.1.063. SQL ran with BEGIN READ ONLY, a statement timeout and ROLLBACK. The read-only setting returned on. Queries inspected catalogs, role privileges, session counts and aggregate Storage bucket configuration. No learner rows, keys or raw logs were retrieved. The migration list was empty.
 

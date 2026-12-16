@@ -26,7 +26,7 @@ Proof levels indicate the minimum evidence. L1 covers automated checks. L2 exerc
 
 ## Slice 1. Phase 0. Establish a recoverable baseline
 
-**16 December 2026 · In progress, Phase 1A on hold.** [Phase 0 evidence and recovery procedure](PHASE-0.md). The hosted catalog, isolated rebuild, restored IDs and synthetic recovery checks are verified for the application schema. Production containment remains open. The full CLI stack and hosted backups remain unverified.
+**16 December 2026 · In progress, Phase 1A on hold.** [Phase 0 evidence and recovery procedure](PHASE-0.md). The hosted catalog, isolated rebuild, restored IDs and synthetic recovery checks are verified for the application schema. Supabase confirmed the project is inactive after an authorized pause. Render and Vercel containment remain open. The full CLI stack and hosted backups remain unverified.
 
 - Depends on: none
 - Files: `docs/`, `README.md`, `backend/app/models/schemas.py`, `frontend/src/types/index.ts` and proposed `supabase/migrations/`.
