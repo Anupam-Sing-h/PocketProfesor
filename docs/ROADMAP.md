@@ -1,6 +1,6 @@
 # PocketProfessor roadmap
 
-Goal: Make it safe to study private material, preserve previous work when generation fails and measure what a learner remembers. Start with the [16 December 2026 audit](AUDIT.md) of `5c0061d`. **Phase 1 is reopened.** All tasks below are proposed. The September fixes that passed remain regression requirements.
+Goal: Make it safe to study private material, preserve previous work when generation fails and measure what a learner remembers. Start with the [16 December 2026 audit](AUDIT.md) of `5c0061d`. **Phase 1 is reopened.** Phase 0 status is recorded below. Later tasks remain proposed. The September fixes that passed remain regression requirements.
 
 ## Delivery order
 
@@ -26,7 +26,7 @@ Proof levels indicate the minimum evidence. L1 covers automated checks. L2 exerc
 
 ## Slice 1. Phase 0. Establish a recoverable baseline
 
-**16 December 2026 · In progress, Phase 1A on hold.** [Phase 0 evidence and recovery procedure](PHASE-0.md). Git inventory and a synthetic restore of the historical proposal are complete. The restored card and quiz UUIDs fail the API models. Production restrictions, the hosted schema, a local migration reset and recovery of that schema remain unverified. All three gates below stay open.
+**16 December 2026 · In progress, Phase 1A on hold.** [Phase 0 evidence and recovery procedure](PHASE-0.md). The hosted catalog, isolated rebuild, restored IDs and synthetic recovery checks are verified for the application schema. Production containment remains open. The full CLI stack and hosted backups remain unverified.
 
 - Depends on: none
 - Files: `docs/`, `README.md`, `backend/app/models/schemas.py`, `frontend/src/types/index.ts` and proposed `supabase/migrations/`.
@@ -44,12 +44,12 @@ Proof levels indicate the minimum evidence. L1 covers automated checks. L2 exerc
 ### Acceptance criteria
 
 - [ ] Each environment has a recorded revision or an explicit unknown with a named verification step. Unverified public access remains restricted.
-- [ ] Migrations recreate an empty local database. Seeded IDs round-trip through the API, or a documented adapter reconciles the types before dependent work begins.
-- [ ] A restore rehearsal preserves row counts, sample relationships and a known vector search result. No customer data is copied into the repository.
+- [x] Migrations recreate an empty local database. Seeded IDs round-trip through the API, or a documented adapter reconciles the types before dependent work begins.
+- [x] A restore rehearsal preserves row counts, sample relationships and a known vector search result. No customer data is copied into the repository.
 
 ### Verification and rollback
 
-- Proof: L3. Run `supabase db reset` **only on a disposable local instance**. Load the fixture, restore it into a second disposable target and compare counts, a known content read and search results.
+- Proof: L3. Run `backend/venv/Scripts/python.exe -B supabase/rehearsal/run.py`. The isolated cluster replaces the proposed CLI reset because the CLI published its database port on all interfaces. The test restores into a second database and checks catalog fingerprints, counts, links, search and FastAPI serialization. A full CLI reset and live PostgREST integration remain open.
 - Rollback: discard disposable targets and revert the proposed migration files. Keep restrictions in place until access is verified. Never reset a linked deployment.
 
 ## Slice 2. Phase 1A. Reopen the security release

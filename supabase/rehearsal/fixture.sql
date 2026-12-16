@@ -18,10 +18,12 @@ BEGIN
         ('20000000-0000-4000-8000-000000000001', lesson, 'X is horizontal.', 0, x),
         ('20000000-0000-4000-8000-000000000002', lesson, 'Y is vertical.', 1, y),
         ('20000000-0000-4000-8000-000000000003', other, 'Separate document.', 0, x);
-    INSERT INTO flashcards (id, content_id, front, back, order_index) VALUES
-        ('30000000-0000-4000-8000-000000000001', lesson, 'Horizontal axis?', 'X', 0);
-    INSERT INTO quizzes (id, content_id, question, options, correct_answer, explanation, order_index) VALUES
-        ('40000000-0000-4000-8000-000000000001', lesson, 'Vertical axis?',
+    PERFORM setval('public.flashcards_id_seq', 41, false);
+    PERFORM setval('public.quizzes_id_seq', 42, false);
+    INSERT INTO flashcards (content_id, front, back, order_index) VALUES
+        (lesson, 'Horizontal axis?', 'X', 0);
+    INSERT INTO quizzes (content_id, question, options, correct_answer, explanation, order_index) VALUES
+        (lesson, 'Vertical axis?',
          '["A. X","B. Y","C. Both","D. Neither"]', 'B', 'Y is vertical.', 0);
     INSERT INTO chat_history (id, content_id, session_id, role, message) VALUES
         ('50000000-0000-4000-8000-000000000001', lesson, 'sample', 'user', 'Which axis is vertical?');

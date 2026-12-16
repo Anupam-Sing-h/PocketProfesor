@@ -24,16 +24,28 @@ BEGIN
         JOIN chat_history h ON h.content_id = c.id
         JOIN study_progress p ON p.content_id = c.id
         WHERE c.id = lesson AND c.title = 'Axes' AND c.raw_text = 'X is horizontal. Y is vertical.'
-          AND f.id = '30000000-0000-4000-8000-000000000001' AND f.back = 'X'
-          AND q.id = '40000000-0000-4000-8000-000000000001' AND q.correct_answer = 'B'
+          AND f.id = 41 AND f.back = 'X'
+          AND q.id = 42 AND q.correct_answer = 'B'
           AND h.session_id = 'sample' AND p.quiz_score = 37.5
     ) THEN
         RAISE EXCEPTION 'Missing lesson or linked study data';
     END IF;
+    IF NOT (SELECT last_value = 41 AND is_called FROM flashcards_id_seq)
+       OR NOT (SELECT last_value = 42 AND is_called FROM quizzes_id_seq)
+       OR (SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace
+           AND relkind='r' AND NOT relrowsecurity AND NOT relforcerowsecurity
+           AND has_table_privilege('anon', oid, 'SELECT')
+           AND has_table_privilege('authenticated', oid, 'DELETE')) <> 6
+       OR (SELECT count(*) FROM pg_constraint WHERE connamespace='public'::regnamespace
+           AND contype='f' AND confdeltype='c') <> 5
+       OR NOT has_function_privilege('anon','public.match_chunks(vector,integer,uuid)','EXECUTE')
+       OR EXISTS (SELECT FROM pg_policies WHERE schemaname='public') THEN
+        RAISE EXCEPTION 'Legacy schema or sequence mismatch';
+    END IF;
     SELECT array_agg(id ORDER BY ord), array_agg(similarity ORDER BY ord)
     INTO hits, scores
     FROM match_chunks((ARRAY[1] || array_fill(0, ARRAY[767]))::vector, 3, lesson)
-         WITH ORDINALITY AS m(id, chunk_text, chunk_index, metadata, similarity, ord);
+         WITH ORDINALITY AS m(id, content_id, chunk_text, chunk_index, metadata, similarity, ord);
     IF hits IS DISTINCT FROM ARRAY['20000000-0000-4000-8000-000000000001',
                                   '20000000-0000-4000-8000-000000000002']::uuid[]
        OR scores IS DISTINCT FROM ARRAY[1,0]::float8[] THEN
