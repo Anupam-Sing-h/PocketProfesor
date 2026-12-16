@@ -1,6 +1,6 @@
 # PocketProfessor recovery baseline
 
-16 December 2026 | Local only | **NO-GO for Phase 1A**
+Updated 17 December 2026 | Local only | **NO-GO for Phase 1A**
 
 ## Release gates
 
@@ -24,7 +24,9 @@ GitHub deployment and status reads via `gh api repos/Anupam-Sing-h/PocketProfeso
 | Vercel backend | Production 4037023947 at 704107d on March 11, preview 8597955346 at b31c1dc on December 16 | Check current source, runtime and any access rules covering the default production alias. Standard Protection excludes it. |
 | Render | Suspended. Dashboard showed Python 3 Free, Anupam-Sing-h/PocketProfesor on main and last successful commit 91292d5. Events recorded a failed deployment of 704107d. Owner reports PR previews off. | Before resuming, check exact Python version, start command, inbound restrictions and whether the frontend uses this backend. |
 | Supabase database and Storage | The Learning Platform project runs PostgreSQL 17.6. No registered migrations or Storage buckets. Owner saw no backup in the dashboard. | Verify each deployment uses this project. Confirm Data API exposure, backup schedule, retention and last successful recovery point in provider settings. |
-| Gemini | Only code defaults known | In the matching AI Studio project verify model entitlement, usage, [rate limits](https://ai.google.dev/gemini-api/docs/rate-limits) and billing controls. Record the spending ceiling or its absence. No model calls made. |
+| Gemini | On 17 December the owner's LearnAI screenshots showed Free tier, Set up billing, one key and 53 requests over 90 days. The owner reports it works and wants to stay free. | Confirm key type and restrictions without revealing its value. Verify which deployments use this project and check [active model limits](https://ai.google.dev/gemini-api/docs/rate-limits) before resuming. |
+
+The 90-day view showed 97,299 input tokens and 72,257 output tokens, with 429 and 503 errors near October 1. It did not show a numeric monthly spend or establish current model availability. Leave billing disabled. No Gemini call or account change was made. Check [Google's key guidance](https://ai.google.dev/gemini-api/docs/api-key) before reusing an older key. Use synthetic material for testing. [Google's unpaid service terms](https://ai.google.dev/gemini-api/terms) prohibit submitting sensitive, confidential or personal information.
 
 [Supabase database backups](https://supabase.com/docs/guides/platform/backups) cover Storage metadata only. If the application uses buckets, confirm an independent copy of object bytes and a recovery test for those files. A listed database backup alone cannot close the recovery gate.
 
