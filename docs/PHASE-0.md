@@ -5,7 +5,7 @@ Updated 17 December 2026 | Local only | **NO-GO for Phase 1A**
 ## Release gates
 
 - [x] Known production services paused or suspended. The provider checks below cover Supabase, Render and both Vercel production deployments. Preview access is owner-reported. Gemini controls and the restart decision remain open.
-- [x] Empty rebuild and sample identifiers. The migration recreated the application schema on an empty local database. FastAPI serialized restored IDs 41 and 42 with an in-memory substitute for the database client. Live PostgREST transport and grading were outside this check.
+- [x] Empty rebuild and sample identifiers. The Supabase CLI applied the migration to a disposable database. FastAPI read restored IDs 41 and 42 through PostgREST. SQL independently confirmed that a progress update changed only the restored target.
 - [x] Synthetic recovery. The local archive restored nine rows, the expected links, sequence state and search results. Eight groups of restored catalog metadata matched the hosted project.
 
 ### Git evidence
@@ -24,7 +24,7 @@ GitHub deployment and status reads via `gh api repos/Anupam-Sing-h/PocketProfeso
 | Vercel backend | Production 4037023947 at 704107d on March 11, preview 8597955346 at b31c1dc on December 16 | Check current source, runtime and any access rules covering the default production alias. Standard Protection excludes it. |
 | Render | Suspended. Dashboard showed Python 3 Free, Anupam-Sing-h/PocketProfesor on main and last successful commit 91292d5. Events recorded a failed deployment of 704107d. Owner reports PR previews off. | Before resuming, check exact Python version, start command, inbound restrictions and whether the frontend uses this backend. |
 | Supabase database and Storage | The Learning Platform project runs PostgreSQL 17.6. No registered migrations or Storage buckets. Owner saw no backup in the dashboard. | Verify each deployment uses this project. Confirm Data API exposure, backup schedule, retention and last successful recovery point in provider settings. |
-| Gemini | On 17 December the owner's LearnAI screenshots showed Free tier, Set up billing, one key and 53 requests over 90 days. The owner reports it works and wants to stay free. | Confirm key type and restrictions without revealing its value. Verify which deployments use this project and check [active model limits](https://ai.google.dev/gemini-api/docs/rate-limits) before resuming. |
+| Gemini | The owner's LearnAI screenshots showed Free tier, one key and 53 requests over 90 days. The owner reports a working standard key and wants to stay free. | Verify key restrictions, deployment mapping and [active model limits](https://ai.google.dev/gemini-api/docs/rate-limits) before resuming. |
 
 The 90-day view showed 97,299 input tokens and 72,257 output tokens, with 429 and 503 errors near October 1. It did not show a numeric monthly spend or establish current model availability. Leave billing disabled. No Gemini call or account change was made. Check [Google's key guidance](https://ai.google.dev/gemini-api/docs/api-key) before reusing an older key. Use synthetic material for testing. [Google's unpaid service terms](https://ai.google.dev/gemini-api/terms) prohibit submitting sensitive, confidential or personal information.
 
@@ -42,7 +42,7 @@ The [frontend fallback](../frontend/src/app/api/process-video/route.ts#L48) stil
 
 With owner approval, I removed only YOUTUBE_COOKIES from pocket-profesor-backend. Vercel listed Production, Preview, Development and all custom environments in the confirmation. The dashboard reported success. A reload showed the other six names and no cookie entry. The Shared tab showed no linked variables. General settings still showed 503 DEPLOYMENT_PAUSED. No redeployment or resume occurred. The local observation record is in `.proof/vercel-cookie-removal.json`.
 
-[Vercel changes](https://vercel.com/docs/environment-variables) apply to new deployments. Keep existing deployments restricted and [sign out any associated Google session](https://support.google.com/accounts/answer/3067630) before considering the credential retired. Never redeploy or resume services as part of this check.
+[Vercel changes](https://vercel.com/docs/environment-variables) apply to new deployments. The owner reported completing Google session cleanup. Source revocation was not independently verified. Keep existing deployments restricted and [check the associated session](https://support.google.com/accounts/answer/3067630) before restart.
 
 ## Local inventory
 
@@ -58,7 +58,32 @@ Backend configuration names in backend/app/config.py are SUPABASE_URL, SUPABASE_
 | Local tsc --noEmit --incremental false and eslint src | Both exited 0. Unused NextRequest and getName warnings. |
 | docker version, npm exec with supabase@3.6.0 | Docker Desktop Linux engine 29.8.1. CLI 3.6.0 via npm cache. |
 
-The [audit](AUDIT.md#a2-the-dependency-release-check-has-expired) records a failed production npm audit and an outstanding Python audit. No fresh vulnerability scan, production build, clean install or dependency changes in this phase. For a fresh checkout use the observed runtimes, npm ci in frontend and a new virtual environment with backend/requirements.txt. Transitive Python versions may drift. The rehearsal uses Docker Desktop with the desktop-linux context and the backend virtual environment. The first run requires access to the pinned public image.
+The [audit](AUDIT.md#a2-the-dependency-release-check-has-expired) records a failed production npm audit and an outstanding Python audit. No new vulnerability scan, production build or application dependency change was made.
+
+### Clean Windows setup
+
+Use PowerShell 7, Git, tar.exe, Python 3.13.1 and Node 22 with npm 11.7.0. From the repository root, create a fresh scratch directory. Stop on any command failure. Use only the four tests below because other scripts may call live services.
+
+```powershell
+$python = "$HOME\AppData\Local\Programs\Python\Python313\python.exe"
+& $python -V  # Expect 3.13.1. Adjust the path for other installations.
+$work = New-Item -ItemType Directory -Force -Path ".proof/install-$(New-Guid)"
+git archive --format=tar --output="$work/clean.tar" 8a3e37d -- frontend ':(exclude,glob)frontend/**/.env*' ':(exclude,glob)frontend/.env*' backend/app ':(exclude,glob)backend/app/**/.env*' backend/requirements.txt backend/tests/conftest.py backend/tests/test_routes.py backend/tests/test_ai_retry.py backend/tests/test_content.py backend/tests/test_chat_stream.py
+tar.exe -xf "$work/clean.tar" -C "$work"
+Push-Location "$work/backend"
+& $python -B -m venv venv
+.\venv\Scripts\python.exe -B -m pip --isolated install -r requirements.txt
+.\venv\Scripts\python.exe -B -m pip check
+.\venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q tests/test_routes.py tests/test_ai_retry.py tests/test_content.py tests/test_chat_stream.py
+Pop-Location
+Push-Location "$work/frontend"
+npm.cmd ci --no-audit --no-fund
+.\node_modules\.bin\tsc.cmd --noEmit --incremental false
+.\node_modules\.bin\eslint.cmd src
+Pop-Location
+```
+
+The Windows run used a Python 3.13.1 interpreter directly and isolated registry settings. See `.proof/clean-step1/report.txt` for exact commands. The archive contained no environment files. All 16 Python pins matched, pip check passed and 28 tests passed with two deprecation warnings. npm ran on Node 22.15.0 and added 775 packages. TypeScript passed. ESLint reported the two unused names above. Application files match 8a3e37d. Transitive dependencies can drift on Windows. The Linux constraints apply only to the rehearsal.
 
 ## Hosted inspection and containment
 
@@ -66,7 +91,7 @@ The [audit](AUDIT.md#a2-the-dependency-release-check-has-expired) records a fail
 
 The owner authorized an interruption. The Supabase plugin matched the previously inspected Learning Platform project on the Free plan and listed no branches. The pause request succeeded. The project was ACTIVE_HEALTHY before the pause. Both get_project and list_projects then showed PAUSING and finally INACTIVE at 17:09:35 UTC. The local readback is in `.proof/supabase-pause-20261216.json`. No production SQL changes, restores or deployments were made. The application recovery proof at 53db978 remains separate from this service status check.
 
-The pause blocks service while the project is inactive. It leaves the existing grants in place. Keep it paused while securing Render and Vercel. Verify which project each backend uses, plan how to prevent public exposure during recovery and obtain owner approval before resuming. Review recovery by 1 March 2027. The [current pausing guide](https://supabase.com/docs/guides/platform/free-project-pausing) says one year. The [earlier policy](https://supabase.com/changelog/27497-paused-free-plan-projects-are-restorable-for-90-days) and plugin documentation say 90 days. The review date is a precaution. The plugin does not show the project-specific deadline or verify backup availability.
+On 17 December the plugin still reported INACTIVE. The pause leaves grants intact. Keep the project paused. The plugin cannot list backups and the dashboard recheck was unavailable. No hosted recovery point, retention window or restore has been verified. Before restart, confirm a dated recovery point and a protected restore destination with the owner. Review by 1 March 2027. The [pausing guide](https://supabase.com/docs/guides/platform/free-project-pausing) says one year. The [earlier policy](https://supabase.com/changelog/27497-paused-free-plan-projects-are-restorable-for-90-days) and plugin documentation say 90 days. The review date is a precaution.
 
 ### Render and Vercel containment on 16 December 2026
 
@@ -94,19 +119,23 @@ Supabase advisors independently reported disabled RLS, a mutable function search
 
 ## Rehearsal and recovery
 
-From repository root in PowerShell with Docker Desktop running, use the following command. It needs no environment file or linked project.
+From a clean checkout use Git, Docker Desktop with the desktop-linux context (Linux amd64) and Python 3.13. The host runner uses only the standard library. If the repository has no backend virtual environment, use `& $python -B supabase/rehearsal/run.py` with the interpreter above. Run from the repository root without linking a project or supplying credentials.
 
 ```powershell
 backend/venv/Scripts/python.exe -B supabase/rehearsal/run.py
 ```
 
-The Supabase CLI created [the migration](../supabase/migrations/20261216140828_local_legacy_baseline.sql) with `migration new local_legacy_baseline --workdir .`. The runner uses public.ecr.aws/supabase/postgres:17.6.1.063 with networking disabled, no host mounts and a private Unix socket. It creates a temporary cluster, three non-login role stand-ins and two empty template0 databases. The transaction guard rejects an unmarked target even when psql continues after errors. The runner verifies no application objects or grants remain, marks only the migration session and applies the schema. Never remove the guard or run this file against a linked project.
+The [image build](../supabase/rehearsal/Dockerfile) needs registry access on a cold cache. It receives only the Dockerfile, requirements and Linux constraints. It pins Python 3.13.1, Supabase Postgres 17.6.1.063 and PostgREST 13.0.7 by digest and checks the CLI 3.6.0 archive against SHA-512. The runner sends the selected scripts, SQL, configuration and tracked application Python files to the disposable container after build. Docker inspection showed network mode none, no published ports and zero mounts.
+
+The [rehearsal](../supabase/rehearsal/rehearse.sh) creates a socket-only cluster, role stand-ins and two empty template0 databases. It checks that [the migration](../supabase/migrations/20261216140828_local_legacy_baseline.sql) rolls back on an unmarked database even if psql continues. Only the source receives the disposable marker. Inside this container the CLI reset uses its `--remote` option for an explicit local Unix socket under /work. It checks migration history and an empty contents table before seeding. Never run that reset separately, bypass the guard or link a hosted project.
 
 The source receives [synthetic fixtures](../supabase/rehearsal/fixture.sql). After [SQL assertions](../supabase/rehearsal/check.sql), pg_dump -Fc creates a local archive and pg_restore -e -1 restores it into the second database. Schema dumps must match after removing only random restrict markers. The runner repeats the assertions, inspects [catalog metadata](../supabase/catalog.sql) and compares [fingerprints](../supabase/rehearsal/fingerprint.sql) with the [hosted digests](../supabase/rehearsal/expected.txt). They cover eight relations' ACLs and RLS flags, 51 columns, 16 constraints, three default ACLs, eight indexes, the RPC, two sequences and vector. These checks compare selected attributes, not every platform setting. The RPC comparison ignores whitespace. Review definitions before updating expected results.
 
-Both databases used PostgreSQL 17.6 and vector 0.8.0. Counts were contents 2, chunks 3, flashcards 1, quizzes 1, chat_history 1 and study_progress 1. The Axes lesson retained its links and 37.5 score. Filtered search returned X then Y with similarities 1 and 0 and excluded a second lesson's identical vector. IVFFlat warned about low sample size. Probing all 100 lists checks fixture behavior only. Both sequences had advanced to the generated IDs. The [FastAPI check](../supabase/rehearsal/api_check.py) supplied restored JSON to real GET handlers through an in-memory client. Content UUID, integer item IDs and the quiz request key survived serialization. No live PostgREST request or persisted quiz evaluation was tested.
+Both databases used PostgreSQL 17.6 and vector 0.8.0. Counts were contents 2, chunks 3, flashcards 1, quizzes 1, chat_history 1 and study_progress 1. The Axes lesson retained its links and 37.5 score. Both runs rejected duplicate progress, orphan rows and invalid status. Rolling back a deletion tested all five cascades and preserved the control lesson. Filtered search returned X then Y with similarities 1 and 0 and excluded a second lesson's identical vector. Probing all 100 IVFFlat lists checks fixture behavior only.
 
-On failure inspect the first failed check and rerun from scratch. The disposable container and archive are automatically removed. No production backup, restore or migration was attempted. The local CLI db start attempt published 57432 on all interfaces and was stopped before seeding. A test bridge did the same. The guarded migration deliberately refuses a normal TCP-enabled CLI stack. A full Supabase CLI reset, Auth and Storage integration remain unverified. Do not start that stack on an exposed host.
+The [API check](../supabase/rehearsal/api_check.py) uses FastAPI TestClient, the application's Supabase client and a loopback adapter for /rest/v1. PostgREST refused an unsigned request. A temporary signed service role token allowed reads, scoped 404 checks, quiz key validation and a filtered match_chunks call. The progress endpoint incremented flashcards_reviewed. Separate SQL queries returned 1 on the source and 2 on the restored database. See local L3 evidence `.proof/20261217T084138Z-isolated-recovery` for 33957d5. This test excludes persisted grading, user authorization and managed Auth, Storage, Realtime and gateway behavior.
+
+On failure inspect the first failed check and rerun from scratch. Docker removes the container and archive on exit. The dependency image can remain cached. Check for leftovers with `docker --context desktop-linux ps -a --filter label=pp0.rehearsal=local`. Do not expose the legacy grants. An earlier standard CLI stack published 57432 on all interfaces and was stopped before seeding. The complete managed stack remains untested.
 
 ## Contract comparison
 
@@ -124,7 +153,7 @@ The API returns content_id on the card set while TypeScript also requires it per
 
 ## Independent review
 
-Review found that a standalone guard could allow later grants when a SQL client continued after errors. The migration now runs in a transaction. The negative test checks the unmarked database with default psql error handling. Both identity checks now require is_called. The earlier UUID evidence covers only the historical experiment. Local proof stays under the ignored .proof directory. The secret scanner used built-in patterns because gitleaks was unavailable.
+Review found that a standalone guard could allow later grants when a SQL client continued after errors. The migration now runs in a transaction. The negative test checks the unmarked database with default psql error handling. Both identity checks now require is_called. The earlier UUID evidence covers only the historical experiment. Local proof stays under the ignored .proof directory. The secret scanner used built-in patterns because gitleaks was unavailable. A second review recommended an internal timeout in case the host runner disconnects. The container now enforces 150 seconds with a 10-second kill grace period. A shortened timeout test exited 124. Docker showed no remaining test containers.
 
 ## Decision requested
 

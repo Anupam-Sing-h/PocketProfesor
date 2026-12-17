@@ -26,7 +26,7 @@ Proof levels indicate the minimum evidence. L1 covers automated checks. L2 exerc
 
 ## Slice 1. Phase 0. Establish a recoverable baseline
 
-**17 December 2026 · In progress, Phase 1A on hold.** [Phase 0 evidence and recovery procedure](PHASE-0.md). The hosted catalog, isolated rebuild, restored IDs and synthetic recovery checks are verified for the application schema. Supabase is inactive, Render is suspended and both Vercel production projects are paused. Preview deployment protection was unchanged. The owner confirmed LearnAI uses Gemini Free tier and wants to keep billing disabled. YOUTUBE_COOKIES was removed from all Vercel backend environments and verified absent after reload. Older deployments may retain the value. Source session verification, Gemini key restrictions, deployment mapping, model limits and release scope remain open. The full CLI stack and hosted backups remain unverified.
+**17 December 2026 · Step 1 verified locally. Phase 1A remains on hold.** [Recovery procedure and evidence](PHASE-0.md). Clean installation, CLI reset, synthetic restore and FastAPI reads and writes through PostgREST passed. Supabase remains inactive. Render and both Vercel production projects were suspended or paused at last verification. Preview protection was unchanged. Vercel backend settings no longer include YOUTUBE_COOKIES. Older deployments may retain it. The owner reports Google session cleanup and a standard Gemini key on the Free tier. Verify source revocation, key restrictions, deployment mapping and model limits before restart. Hosted recovery and the full managed stack remain unverified. Decide release scope, ownership and recovery targets next.
 
 - Depends on: none
 - Files: `docs/`, `README.md`, `backend/app/models/schemas.py`, `frontend/src/types/index.ts` and proposed `supabase/migrations/`.
@@ -49,7 +49,7 @@ Proof levels indicate the minimum evidence. L1 covers automated checks. L2 exerc
 
 ### Verification and rollback
 
-- Proof: L3. Run `backend/venv/Scripts/python.exe -B supabase/rehearsal/run.py`. The isolated cluster replaces the proposed CLI reset because the CLI published its database port on all interfaces. The test restores into a second database and checks catalog fingerprints, counts, links, search and FastAPI serialization. A full CLI reset and live PostgREST integration remain open.
+- Proof: L3. Run `backend/venv/Scripts/python.exe -B supabase/rehearsal/run.py`. The isolated CLI reset and restore preserved nine synthetic rows, five cascading relationships, search results and eight catalog fingerprints. FastAPI returned IDs 41 and 42 through PostgREST. SQL confirmed the progress counter stayed at 1 on the source and reached 2 on the restored database.
 - Rollback: discard disposable targets and revert the proposed migration files. Keep restrictions in place until access is verified. Never reset a linked deployment.
 
 ## Slice 2. Phase 1A. Reopen the security release
