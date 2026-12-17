@@ -2,7 +2,6 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, File, UploadFile
-from starlette.concurrency import run_in_threadpool
 
 from app.database import supabase
 from app.errors import PublicError, log_failure
@@ -140,7 +139,7 @@ async def process_pdf(background_tasks: BackgroundTasks, file: Annotated[UploadF
     if len(file_bytes) > PDF_MAX_BYTES:
         raise PublicError(413, "PDF exceeds 20 MiB.", code="pdf_too_large")
     filename = file.filename or ""
-    await run_in_threadpool(pdf_service.validate_pdf, file_bytes, filename)
+    await pdf_service.validate_pdf(file_bytes, filename)
 
     content_id = str(uuid.uuid4())
     title = "Processing PDF..."

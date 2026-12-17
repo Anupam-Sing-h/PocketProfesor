@@ -1,5 +1,7 @@
 import asyncio
 import json
+import threading
+import time
 from types import SimpleNamespace
 
 import fitz
@@ -115,6 +117,39 @@ def test_pdf_page_limit_precedes_background_processing(client, monkeypatch):
     assert rejected.json() == {"detail": "PDF exceeds 200 pages.", "error_code": "pdf_too_large"}
     assert processed == [accepted.json()["content_id"]]
     assert [row["id"] for row in db.rows["contents"]] == processed
+
+
+def test_overlapping_uploads_keep_pdf_validation_and_extraction_on_one_thread(monkeypatch):
+    threads = set()
+    results = []
+
+    class Document:
+        def __enter__(self):
+            threads.add(threading.get_ident())
+            time.sleep(0.025)
+            return [SimpleNamespace(get_text=lambda _: "Synthetic page")]
+
+        def __exit__(self, *_args):
+            pass
+
+    async def extract(_id, data, filename):
+        result = await content.pdf_service.extract_pdf_text(data, filename)
+        results.append(result["full_text"])
+
+    monkeypatch.setattr(fitz, "open", lambda **_kwargs: Document())
+    monkeypatch.setattr(content, "supabase", FakeSupabase())
+    monkeypatch.setattr(content, "process_pdf_task", extract)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            return await asyncio.gather(*(
+                client.post("/process-pdf", files={"file": ("sample.pdf", b"fixture")})
+                for _ in range(4)
+            ))
+
+    assert [response.status_code for response in asyncio.run(run())] == [200] * 4
+    assert results == ["Synthetic page"] * 4
+    assert len(threads) == 1
 
 
 def test_multipart_length_rejected_before_reading_body(client, monkeypatch):

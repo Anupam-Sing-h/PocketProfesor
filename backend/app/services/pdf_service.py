@@ -1,11 +1,19 @@
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+
 import fitz
-from starlette.concurrency import run_in_threadpool
 
 from app.errors import PublicError
 from app.limits import PDF_MAX_PAGES
 
+_pdf_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mupdf")
 
-def validate_pdf(file_bytes: bytes, filename: str) -> None:
+
+async def validate_pdf(file_bytes: bytes, filename: str) -> None:
+    await asyncio.get_running_loop().run_in_executor(_pdf_executor, _validate_pdf, file_bytes, filename)
+
+
+def _validate_pdf(file_bytes: bytes, filename: str) -> None:
     """Validate the PDF format and page count before scheduling extraction."""
     if not filename.lower().endswith(".pdf"):
         raise PublicError(400, "Only PDF files are accepted.")
@@ -21,7 +29,7 @@ def validate_pdf(file_bytes: bytes, filename: str) -> None:
 
 async def extract_pdf_text(file_bytes: bytes, filename: str) -> dict:
     """Extract the text and page locations from an uploaded PDF."""
-    return await run_in_threadpool(_extract_pdf_text, file_bytes, filename)
+    return await asyncio.get_running_loop().run_in_executor(_pdf_executor, _extract_pdf_text, file_bytes, filename)
 
 
 def _extract_pdf_text(file_bytes: bytes, filename: str) -> dict:
