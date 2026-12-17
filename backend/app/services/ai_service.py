@@ -1,19 +1,19 @@
-from google import genai
-from google.genai import errors as genai_errors
-from google.genai import types
-import json
 import asyncio
+import json
 import logging
 
 import httpx
 import requests
+from google import genai
+from google.genai import errors as genai_errors
+from google.genai import types
 
 from app.config import settings
 
 logger = logging.getLogger(__name__)
 
 # Initialize the new SDK client
-client = genai.Client(api_key=settings.gemini_api_key)
+client = genai.Client(api_key=settings.gemini_api_key) if settings.gemini_api_key else None
 
 # Rate limits and server-side failures are worth retrying; other 4xx errors
 # (bad request, auth, unknown model) will fail the same way every time.
@@ -74,7 +74,7 @@ async def _generate_content(*, max_retries: int = 3, **kwargs):
             delay = _retry_delay(exc, attempt)
             logger.warning(
                 "Gemini call failed (%s); retrying in %.0fs (attempt %d/%d)",
-                exc, delay, attempt, max_retries,
+                type(exc).__name__, delay, attempt, max_retries,
             )
             await asyncio.sleep(delay)
     raise ValueError("max_retries must be >= 1")
@@ -118,7 +118,7 @@ async def generate_structured_json(
             delay = _retry_delay(exc, attempt)
             logger.warning(
                 "Gemini call failed (%s); retrying in %.0fs (attempt %d/%d)",
-                exc, delay, attempt, max_retries,
+                type(exc).__name__, delay, attempt, max_retries,
             )
             await asyncio.sleep(delay)
             continue
@@ -181,7 +181,7 @@ async def translate_text(text: str, source_lang: str = "Hindi", target_lang: str
     single rate-limit or 503 used to fail the whole video; each batch now retries.
     """
     batches = _split_for_translation(text, TRANSLATION_BATCH_CHARS)
-    logger.info("Translating %d chars from %s in %d batch(es)", len(text), source_lang, len(batches))
+    logger.info("Translating %d characters in %d batches", len(text), len(batches))
 
     translated_parts = []
     for i, batch in enumerate(batches, 1):

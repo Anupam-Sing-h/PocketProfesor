@@ -1,19 +1,21 @@
-"""Shared test fixtures.
+"""Shared fixtures for offline tests."""
 
-Dummy credentials are forced *before* the app is imported so tests never touch
-the real Supabase project or Gemini key from backend/.env (real env vars take
-priority over the .env file in pydantic-settings).
-"""
-import os
+import pytest
+from fastapi.testclient import TestClient
+from pydantic_settings import DotEnvSettingsSource
 
-os.environ["GEMINI_API_KEY"] = "test-dummy-key"
-os.environ["SUPABASE_URL"] = "http://127.0.0.1:54321"
-os.environ["SUPABASE_SERVICE_KEY"] = "dummy.jwt.signature"
 
-import pytest  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
-
-from app.main import app  # noqa: E402
+def pytest_configure(config):
+    # Apply these before test modules import application settings.
+    test_env = pytest.MonkeyPatch()
+    config.add_cleanup(test_env.undo)
+    test_env.setattr(DotEnvSettingsSource, "_read_env_files", lambda self: {})
+    test_env.setenv("GEMINI_API_KEY", "test-dummy-key")
+    test_env.setenv("GOOGLE_API_KEY", "test-dummy-key")
+    test_env.setenv("GOOGLE_GENAI_USE_VERTEXAI", "false")
+    test_env.setenv("SUPABASE_URL", "http://database.invalid")
+    test_env.setenv("SUPABASE_SERVICE_KEY", "dummy.jwt.signature")
+    test_env.delenv("YOUTUBE_COOKIES", raising=False)
 
 
 class FakeResult:
@@ -26,6 +28,8 @@ class FakeQuery:
 
     def __init__(self, db, table):
         self.db, self.table, self.op, self.payload = db, table, "select", None
+        self.filters = {}
+        self.one_row = False
 
     def select(self, *_args, **_kwargs):
         self.op = "select"
@@ -39,18 +43,33 @@ class FakeQuery:
         self.op, self.payload = "update", payload
         return self
 
-    def eq(self, *_args):
+    def eq(self, column, value):
+        self.filters[column] = value
+        return self
+
+    def single(self):
+        self.one_row = True
         return self
 
     def execute(self):
         self.db.calls.append((self.table, self.op, self.payload))
         rows = self.db.rows.setdefault(self.table, [])
         if self.op == "insert":
-            rows.append(dict(self.payload))
-        elif self.op == "update":
-            for row in rows:
+            row = dict(self.payload)
+            rows.append(row)
+            return FakeResult([row])
+
+        matched = [
+            row for row in rows
+            if all(row.get(column) == value for column, value in self.filters.items())
+        ]
+        if self.op == "update":
+            for row in matched:
                 row.update(self.payload)
-        return FakeResult(list(rows))
+        if self.one_row:
+            row, = matched
+            return FakeResult(row)
+        return FakeResult(matched)
 
 
 class FakeSupabase:
@@ -64,4 +83,7 @@ class FakeSupabase:
 
 @pytest.fixture
 def client():
-    return TestClient(app)
+    from app.main import app
+
+    with TestClient(app) as test_client:
+        yield test_client

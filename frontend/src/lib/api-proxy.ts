@@ -1,0 +1,150 @@
+import { NextResponse } from "next/server";
+
+export const PDF_MAX_BYTES = 20 * 1024 * 1024;
+const JSON_MAX_BYTES = 64 * 1024;
+
+export class RequestError extends Error {
+    constructor(message: string, readonly status: number, readonly code?: string) {
+        super(message);
+    }
+}
+
+export function errorResponse(detail: string, status: number, errorCode?: string, headers?: HeadersInit) {
+    return NextResponse.json(
+        errorCode ? { detail, error_code: errorCode } : { detail },
+        { status, headers },
+    );
+}
+
+export function proxyError(error: unknown, fallback: string) {
+    if (error instanceof RequestError) {
+        return errorResponse(error.message, error.status, error.code);
+    }
+    console.error(fallback);
+    return errorResponse(fallback, 500);
+}
+
+export async function readBody(request: Request, limit: number): Promise<ArrayBuffer> {
+    const tooLarge = new RequestError("Request body is too large", 413, "request_too_large");
+    const contentLength = request.headers.get("content-length");
+    if (contentLength !== null && Number(contentLength) > limit) throw tooLarge;
+    if (!request.body) return new ArrayBuffer(0);
+
+    const reader = request.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            size += value.byteLength;
+            if (size > limit) {
+                void reader.cancel().catch(() => undefined);
+                throw tooLarge;
+            }
+            chunks.push(value);
+        }
+    } finally {
+        reader.releaseLock();
+    }
+
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return bytes.buffer;
+}
+
+export async function readJson(request: Request): Promise<Record<string, unknown>> {
+    const text = new TextDecoder().decode(await readBody(request, JSON_MAX_BYTES));
+    try {
+        const body: unknown = JSON.parse(text);
+        if (body && typeof body === "object" && !Array.isArray(body)) {
+            return body as Record<string, unknown>;
+        }
+    } catch {
+        // Both invalid JSON and non-object inputs use the same response.
+    }
+    throw new RequestError("Expected a JSON object", 400);
+}
+
+export function exceedsCharacters(value: string, max: number): boolean {
+    if (value.length <= max) return false;
+    let consumed = 0;
+    for (const character of value) {
+        consumed += character.length;
+        if (--max === 0) return consumed < value.length;
+    }
+    return false;
+}
+
+export function backendFetch(path: string, options?: RequestInit) {
+    const base = process.env.BACKEND_URL || "http://localhost:8000";
+    return fetch(`${base}${path}`, options);
+}
+
+export function postJson(path: string, body: Record<string, unknown>) {
+    return backendFetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+    });
+}
+
+export function capacityResponse() {
+    return errorResponse(
+        "The service is busy. Please try again shortly.",
+        503,
+        "capacity_exhausted",
+        { "Retry-After": "1" },
+    );
+}
+
+export async function upstreamError(response: Response, fallback: string) {
+    if (response.status === 413) {
+        const body = await response.json().catch(() => null);
+        switch (body?.error_code) {
+            case "pdf_too_large":
+                return errorResponse("PDF files must be at most 20 MiB and 200 pages.", 413, "pdf_too_large");
+            case "transcript_too_large":
+                return errorResponse("Transcripts must be 200,000 characters or fewer.", 413, "transcript_too_large");
+            case "chat_too_long":
+                return errorResponse("Chat messages must be 4,000 characters or fewer.", 413, "chat_too_long");
+            default:
+                return errorResponse("The request exceeds the allowed size.", 413, "request_too_large");
+        }
+    }
+    void response.body?.cancel().catch(() => undefined);
+    if (response.status === 503 && response.headers.get("Retry-After") === "1") {
+        return capacityResponse();
+    }
+    const detail = {
+        422: "Check the request fields and try again.",
+        429: "Too many requests. Please try again shortly.",
+        503: "The service is unavailable. Please try again shortly.",
+    }[response.status] ?? fallback;
+    return errorResponse(detail, response.status);
+}
+
+export async function jsonResponse(response: Response, fallback: string) {
+    if (!response.ok) return upstreamError(response, fallback);
+    return NextResponse.json(await response.json(), { status: response.status });
+}
+
+export async function proxyJson(path: string, fallback: string, options?: RequestInit) {
+    try {
+        return await jsonResponse(await backendFetch(path, options), fallback);
+    } catch (error) {
+        return proxyError(error, fallback);
+    }
+}
+
+export async function proxyJsonPost(request: Request, path: string, fallback: string) {
+    try {
+        return await jsonResponse(await postJson(path, await readJson(request)), fallback);
+    } catch (error) {
+        return proxyError(error, fallback);
+    }
+}

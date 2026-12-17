@@ -1,29 +1,24 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from "next/server";
+import { exceedsCharacters, postJson, proxyError, readJson, RequestError, upstreamError } from "@/lib/api-proxy";
 
-export async function POST(request: NextRequest) {
+export async function POST(request: Request) {
+    const fallback = "Failed to connect to chat";
     try {
-        const body = await request.json();
-        const backendUrl = process.env.BACKEND_URL || 'http://localhost:8000';
-        const response = await fetch(`${backendUrl}/chat`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-        });
-
-        if (!response.ok) {
-            const data = await response.json().catch(() => ({ detail: 'Chat failed' }));
-            return NextResponse.json(data, { status: response.status });
+        const body = await readJson(request);
+        if (typeof body.message === "string" && exceedsCharacters(body.message, 4000)) {
+            throw new RequestError("Chat messages must be 4,000 characters or fewer.", 413, "chat_too_long");
         }
+        const response = await postJson("/chat", body);
+        if (!response.ok) return await upstreamError(response, fallback);
 
-        // Stream the SSE response through
         return new NextResponse(response.body, {
             headers: {
-                'Content-Type': 'text/event-stream',
-                'Cache-Control': 'no-cache',
-                'Connection': 'keep-alive',
+                "Content-Type": "text/event-stream",
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
             },
         });
-    } catch {
-        return NextResponse.json({ detail: 'Failed to connect to chat' }, { status: 500 });
+    } catch (error) {
+        return proxyError(error, fallback);
     }
 }

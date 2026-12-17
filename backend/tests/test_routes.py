@@ -1,11 +1,12 @@
 """Phase 1 regression tests: route surface, study progress, error leakage."""
 import collections
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from app.main import app
-from app.routers import flashcards, study_progress
-from tests.conftest import FakeSupabase
+from app.routers import content, flashcards, study_progress
+from tests.conftest import FakeResult, FakeSupabase
 
 
 def _api_routes():
@@ -69,3 +70,51 @@ def test_flashcard_generation_error_does_not_leak_traceback(client, monkeypatch)
     body = resp.text
     assert "Traceback" not in body
     assert "secret internal detail" not in body
+
+
+def test_content_lookup_returns_the_requested_row(client, monkeypatch):
+    common = {
+        "source_type": "youtube",
+        "raw_text": "Synthetic lesson",
+        "status": "ready",
+        "created_at": "2026-01-01T00:00:00",
+    }
+    fake = FakeSupabase({"contents": [
+        dict(common, id="control", title="Control"),
+        dict(common, id="requested", title="Requested"),
+    ]})
+    monkeypatch.setattr(content, "supabase", fake)
+
+    response = client.get("/contents/requested")
+
+    assert response.status_code == 200
+    assert response.json()["id"] == "requested"
+    assert response.json()["title"] == "Requested"
+
+
+def test_generated_flashcards_return_stored_ids(client, monkeypatch):
+    lesson = "Plants use light energy to make sugars."
+    front, back = "What powers photosynthesis?", "Light energy."
+    generate = AsyncMock(return_value={"flashcards": [{"front": front, "back": back}]})
+    stored_card = {"id": 41, "front": front, "back": back, "difficulty": "medium", "order_index": 0}
+    contents = FakeSupabase({"contents": [{"id": "requested", "raw_text": lesson, "status": "ready"}]})
+    cards = Mock()
+    cards.insert.return_value.execute.return_value = FakeResult([stored_card])
+    db = Mock()
+    db.table.side_effect = {"contents": contents.table("contents"), "flashcards": cards}.__getitem__
+    monkeypatch.setattr(flashcards, "supabase", db)
+    monkeypatch.setattr(flashcards, "generate_structured_json", generate)
+
+    response = client.post("/generate-flashcards", json={"content_id": "requested"})
+
+    assert response.status_code == 200
+    assert response.json() == {"flashcards": [stored_card], "content_id": "requested"}
+    generate.assert_awaited_once()
+    assert lesson in generate.await_args.args[1]
+    cards.insert.assert_called_once_with([{
+        "content_id": "requested",
+        "front": front,
+        "back": back,
+        "difficulty": "medium",
+        "order_index": 0,
+    }])

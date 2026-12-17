@@ -1,6 +1,13 @@
-from fastapi import APIRouter, HTTPException
-from app.models.schemas import GenerateRequest, QuizResponse, QuizAnswerRequest, QuizEvaluationResponse
+from fastapi import APIRouter
+
 from app.database import supabase
+from app.errors import PublicError
+from app.models.schemas import (
+    GenerateRequest,
+    QuizAnswerRequest,
+    QuizEvaluationResponse,
+    QuizResponse,
+)
 from app.prompts.quiz_prompt import QUIZ_SYSTEM_PROMPT, QUIZ_USER_PROMPT
 from app.services.ai_service import generate_structured_json
 
@@ -15,9 +22,9 @@ async def generate_quiz(request: GenerateRequest):
     content = supabase.table("contents").select("raw_text, status") \
         .eq("id", content_id).single().execute()
     if not content.data:
-        raise HTTPException(404, "Content not found")
+        raise PublicError(404, "Content not found")
     if content.data["status"] != "ready":
-        raise HTTPException(400, "Content is still processing")
+        raise PublicError(400, "Content is still processing")
 
     # 2. Truncate text if needed
     raw_text = content.data["raw_text"]
@@ -59,7 +66,7 @@ async def get_quiz(content_id: str):
         .execute()
 
     if not result.data:
-        raise HTTPException(404, "No quiz found. Generate one first.")
+        raise PublicError(404, "No quiz found. Generate one first.")
 
     return {"questions": result.data, "content_id": content_id}
 
@@ -76,7 +83,7 @@ async def evaluate_quiz(request: QuizAnswerRequest):
         .execute()
 
     if not quiz_data.data:
-        raise HTTPException(404, "No quiz found")
+        raise PublicError(404, "No quiz found")
 
     # 2. Evaluate each answer
     results = []

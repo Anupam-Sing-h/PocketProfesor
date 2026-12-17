@@ -1,6 +1,7 @@
 from fastapi import APIRouter
-from app.database import supabase
 from pydantic import BaseModel
+
+from app.database import supabase
 
 router = APIRouter()
 

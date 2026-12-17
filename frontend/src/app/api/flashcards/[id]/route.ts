@@ -1,14 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { proxyJson } from "@/lib/api-proxy";
 
-export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
     const { id } = await params;
-    try {
-        const backendUrl = process.env.BACKEND_URL || 'http://localhost:8000';
-        const response = await fetch(`${backendUrl}/flashcards/${id}`);
-        const data = await response.json();
-        if (!response.ok) return NextResponse.json(data, { status: response.status });
-        return NextResponse.json(data);
-    } catch {
-        return NextResponse.json({ detail: 'Failed to fetch flashcards' }, { status: 500 });
-    }
+    return proxyJson(`/flashcards/${encodeURIComponent(id)}`, "Failed to fetch flashcards", { cache: "no-store" });
 }

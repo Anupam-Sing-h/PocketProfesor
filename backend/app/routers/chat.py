@@ -1,7 +1,12 @@
+import json
+
 from fastapi import APIRouter
-from app.models.schemas import ChatRequest
-from app.database import supabase
 from sse_starlette.sse import EventSourceResponse
+
+from app.database import supabase
+from app.errors import CHAT_ERROR, PublicError, log_failure
+from app.limits import CHAT_MAX_CHARS
+from app.models.schemas import ChatRequest
 from app.services.rag_service import rag_chat_stream
 
 router = APIRouter()
@@ -9,16 +14,23 @@ router = APIRouter()
 @router.post("/chat")
 async def chat(request: ChatRequest):
     """RAG chat with streaming Server-Sent Events response."""
-    return EventSourceResponse(
-        rag_chat_stream(
-            content_id=request.content_id,
-            message=request.message,
-            session_id=request.session_id
-        )
-    )
+    if len(request.message) > CHAT_MAX_CHARS:
+        raise PublicError(413, "Chat message exceeds 4,000 characters.", code="chat_too_long")
+
+    async def events():
+        try:
+            async for event in rag_chat_stream(
+                content_id=request.content_id, message=request.message, session_id=request.session_id
+            ):
+                yield event
+        except Exception as exc:
+            log_failure("Chat stream", exc)
+            yield json.dumps({"type": "error", "message": CHAT_ERROR})
+
+    return EventSourceResponse(events())
 
 @router.get("/chat/history/{content_id}")
-async def get_chat_history(content_id: str, session_id: str = None):
+async def get_chat_history(content_id: str, session_id: str | None = None):
     query = supabase.table("chat_history") \
         .select("*") \
         .eq("content_id", content_id)

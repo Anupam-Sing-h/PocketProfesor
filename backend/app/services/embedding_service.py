@@ -1,17 +1,15 @@
+import asyncio
+
 from google import genai
 from google.genai import types
-from app.config import settings
-import asyncio
-import logging
-from typing import List, Optional
-from app.services.vector_store import store_chunks
 
-logger = logging.getLogger(__name__)
+from app.config import settings
+from app.errors import log_failure
 
 # Initialize the new SDK client
-client = genai.Client(api_key=settings.gemini_api_key)
+client = genai.Client(api_key=settings.gemini_api_key) if settings.gemini_api_key else None
 
-def chunk_text(text: str, chunk_size: int = 1000, overlap: int = 100) -> List[str]:
+def chunk_text(text: str, chunk_size: int = 1000, overlap: int = 100) -> list[str]:
     """Splits text into overlapping chunks."""
     if not text:
         return []
@@ -25,7 +23,7 @@ def chunk_text(text: str, chunk_size: int = 1000, overlap: int = 100) -> List[st
         start += chunk_size - overlap
     return chunks
 
-async def generate_embedding(text: str) -> List[float]:
+async def generate_embedding(text: str) -> list[float]:
     """Generate a single embedding using modern SDK."""
     try:
         response = client.models.embed_content(
@@ -38,11 +36,11 @@ async def generate_embedding(text: str) -> List[float]:
         # Ensure it's a flat list, and truncate to 768 dimensions
         emb = response.embeddings[0].values
         return emb[:768]
-    except Exception as e:
-        logger.error(f"Gemini embedding error: {e}")
+    except Exception as exc:
+        log_failure("Gemini embedding", exc)
         raise
 
-async def generate_embeddings_batch(texts: List[str], batch_size: int = 20) -> List[List[float]]:
+async def generate_embeddings_batch(texts: list[str], batch_size: int = 20) -> list[list[float]]:
     """Generate embeddings for a batch of texts using modern SDK."""
     if not texts:
         return []
@@ -69,11 +67,11 @@ async def generate_embeddings_batch(texts: List[str], batch_size: int = 20) -> L
                 await asyncio.sleep(0.1)
                 
         return all_embeddings
-    except Exception as e:
-        logger.error(f"Gemini batch embedding error: {e}")
+    except Exception as exc:
+        log_failure("Gemini batch embedding", exc)
         raise
 
-async def generate_query_embedding(text: str) -> List[float]:
+async def generate_query_embedding(text: str) -> list[float]:
     """Generate embedding for search query using modern SDK."""
     try:
         response = client.models.embed_content(
@@ -85,6 +83,6 @@ async def generate_query_embedding(text: str) -> List[float]:
         )
         emb = response.embeddings[0].values
         return emb[:768]
-    except Exception as e:
-        logger.error(f"Gemini query embedding error: {e}")
+    except Exception as exc:
+        log_failure("Gemini query embedding", exc)
         raise

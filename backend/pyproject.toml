@@ -1,0 +1,42 @@
+[project]
+name = "pocketprofessor-backend"
+version = "0.1.0"
+requires-python = "==3.13.18"
+dependencies = [
+    "fastapi==0.133.0",
+    "google-genai==1.3.0",
+    "httpx==0.28.1",
+    "pydantic==2.12.5",
+    "pydantic-settings==2.14.2",
+    "pymupdf==1.27.1",
+    "python-multipart==0.0.31",
+    "requests==2.33.0",
+    "sse-starlette==3.2.0",
+    "starlette==1.7.0",
+    "supabase==2.28.0",
+    "uvicorn==0.41.0",
+    "youtube-transcript-api==1.2.4",
+]
+
+[dependency-groups]
+test = ["pytest", "pytest-asyncio", "pytest-socket"]
+lint = ["ruff"]
+audit = ["pip-audit"]
+diagnostics = ["dnspython"]
+
+[tool.uv]
+default-groups = ["test", "lint"]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+# Windows asyncio uses a loopback TCP socket pair for its event loop.
+addopts = "--allow-hosts=127.0.0.1,::1 --allow-unix-socket"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]

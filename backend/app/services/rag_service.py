@@ -1,12 +1,12 @@
 import json
-import logging
-from app.services.embedding_service import generate_query_embedding
-from app.services.vector_store import search_similar_chunks
+
 from app.database import supabase
+from app.errors import CHAT_ERROR, log_failure
 from app.prompts.chat_prompt import CHAT_SYSTEM_PROMPT, CHAT_USER_PROMPT
 from app.services.ai_service import generate_stream
+from app.services.embedding_service import generate_query_embedding
+from app.services.vector_store import search_similar_chunks
 
-logger = logging.getLogger(__name__)
 
 async def retrieve_context(
     query: str,
@@ -70,7 +70,7 @@ async def save_message(
     session_id: str,
     role: str,
     message: str,
-    sources: list = None
+    sources: list | None = None
 ) -> None:
     """Save a chat message to history."""
     try:
@@ -81,10 +81,8 @@ async def save_message(
             "message": message,
             "sources": sources or []
         }).execute()
-    except Exception as e:
-        import traceback
-        with open("chat_error.log", "a") as f:
-            f.write(f"Error saving message: {str(e)}\n{traceback.format_exc()}\n")
+    except Exception as exc:
+        log_failure("Saving chat message", exc)
 
 async def rag_chat_stream(
     content_id: str,
@@ -115,11 +113,11 @@ async def rag_chat_stream(
         async for chunk in generate_stream(system, user, temperature=0.7):
             full_response += chunk
             yield json.dumps({'type': 'chunk', 'content': chunk})
-    except Exception:
-        logger.exception("Chat generation failed for content %s", content_id)
+    except Exception as exc:
+        log_failure("Chat generation", exc)
         yield json.dumps({
             'type': 'error',
-            'message': "The AI service is unavailable right now (it may have hit its usage limit). Please try again later.",
+            'message': CHAT_ERROR,
         })
         return
 

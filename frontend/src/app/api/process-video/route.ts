@@ -1,5 +1,17 @@
-import { NextRequest, NextResponse } from 'next/server';
+import {
+    capacityResponse,
+    errorResponse,
+    exceedsCharacters,
+    jsonResponse,
+    postJson,
+    proxyError,
+    readJson,
+    RequestError,
+} from '@/lib/api-proxy';
 import { fetchTranscript } from '@/lib/youtube-transcript';
+
+const MAX_ACTIVE_TRANSCRIPT_REQUESTS = 4;
+let activeTranscriptRequests = 0;
 
 function extractVideoId(url: string): string | null {
     const patterns = [
@@ -14,86 +26,56 @@ function extractVideoId(url: string): string | null {
     return null;
 }
 
-export async function POST(request: NextRequest) {
-    try {
-        const body = await request.json();
-        const url: string = body.url;
+export async function POST(request: Request) {
+    if (process.env.SEEDED_DEMO === '1') {
+        return errorResponse('The seeded demo is read-only.', 405);
+    }
 
-        if (!url) {
-            return NextResponse.json({ detail: 'URL is required' }, { status: 400 });
+    const fallback = 'Failed to process video';
+    try {
+        const { url } = await readJson(request);
+
+        if (typeof url !== 'string' || !url) {
+            throw new RequestError('URL is required', 400);
         }
 
         const videoId = extractVideoId(url);
         if (!videoId) {
-            return NextResponse.json({ detail: 'Invalid YouTube URL' }, { status: 400 });
+            throw new RequestError('Invalid YouTube URL', 400);
         }
 
-        // 1. Fetch transcript on Vercel by scraping the YouTube watch page
-        let transcriptText: string;
-        let title: string;
-        let duration: string | null;
-        let languageCode: string;
-
+        if (activeTranscriptRequests >= MAX_ACTIVE_TRANSCRIPT_REQUESTS) return capacityResponse();
+        activeTranscriptRequests += 1;
+        let result;
         try {
-            const result = await fetchTranscript(videoId, 'en');
-            transcriptText = result.transcriptText;
-            title = result.title;
-            duration = result.duration;
-            languageCode = result.languageCode;
-        } catch (err) {
-            console.warn('Frontend transcript fetch failed, falling back to backend:', err);
-
-            // Fallback: let the backend try fetching the transcript
-            const backendUrl = process.env.BACKEND_URL || 'http://localhost:8000';
-            const response = await fetch(`${backendUrl}/process-video`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ url }),
-            });
-
-            const data = await response.json();
-
-            if (!response.ok) {
-                return NextResponse.json(data, { status: response.status });
-            }
-
-            return NextResponse.json(data);
+            const signal = AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]);
+            result = await fetchTranscript(videoId, 'en', signal);
+        } catch {
+            request.signal.throwIfAborted();
+            console.warn('Transcript fetch failed in the proxy. Trying the backend.');
+        } finally {
+            activeTranscriptRequests -= 1;
         }
 
-        if (!transcriptText) {
-            return NextResponse.json(
-                { detail: 'No transcript available for this video' },
-                { status: 400 }
-            );
+        if (!result) {
+            return await jsonResponse(await postJson('/process-video', { url }), fallback);
+        }
+        const { transcriptText, title, duration, languageCode } = result;
+        if (!transcriptText) throw new RequestError('No transcript available for this video', 400);
+        if (exceedsCharacters(transcriptText, 200000)) {
+            throw new RequestError('Transcripts must be 200,000 characters or fewer.', 413, 'transcript_too_large');
         }
 
-        // 2. Send pre-fetched transcript to backend for processing
-        const backendUrl = process.env.BACKEND_URL || 'http://localhost:8000';
-        const response = await fetch(`${backendUrl}/process-video-with-transcript`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                url,
-                title,
-                transcript_text: transcriptText,
-                thumbnail_url: `https://img.youtube.com/vi/${videoId}/maxresdefault.jpg`,
-                duration,
-                language_code: languageCode,
-            }),
+        const response = await postJson('/process-video-with-transcript', {
+            url,
+            title,
+            transcript_text: transcriptText,
+            thumbnail_url: `https://img.youtube.com/vi/${videoId}/maxresdefault.jpg`,
+            duration,
+            language_code: languageCode,
         });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-            return NextResponse.json(data, { status: response.status });
-        }
-
-        return NextResponse.json(data);
+        return await jsonResponse(response, fallback);
     } catch (error) {
-        console.error('API Error (process-video):', error);
-        return NextResponse.json(
-            { detail: 'Failed to process video' },
-            { status: 500 }
-        );
+        return proxyError(error, fallback);
     }
 }

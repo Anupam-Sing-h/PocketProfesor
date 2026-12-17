@@ -26,8 +26,8 @@ def archive(files: dict[str, Path]) -> bytes:
 
 build = archive({
     "Dockerfile": here / "Dockerfile",
-    "requirements.txt": root / "backend/requirements.txt",
-    "linux-constraints.txt": here / "linux-constraints.txt",
+    "pyproject.toml": root / "backend/pyproject.toml",
+    "uv.lock": root / "backend/uv.lock",
 })
 image = subprocess.run(
     [*docker, "build", "--platform=linux/amd64", "--quiet", "-"],

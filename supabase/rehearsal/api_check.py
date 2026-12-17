@@ -8,6 +8,7 @@ import logging
 import os
 from pathlib import Path
 import socket
+import subprocess
 import sys
 from threading import Thread
 import time
@@ -22,7 +23,7 @@ MISSING = "10000000-0000-4000-8000-000000000003"
 class RestProxy(BaseHTTPRequestHandler):
     prefix = "/rest/v1"
     routes = {
-        "GET": {"/contents", "/flashcards", "/quizzes", "/study_progress"},
+        "GET": {"/contents", "/flashcards", "/quizzes", "/study_progress", "/chat_history"},
         "PATCH": {"/study_progress"},
         "POST": {"/rpc/match_chunks"},
     }
@@ -91,6 +92,19 @@ def check_api():
 
     progress_path = f"/study-progress/{LESSON}"
     with TestClient(app) as client:
+        client.get("/ready").raise_for_status()
+        sql = ["psql", "-Xq", "-v", "ON_ERROR_STOP=1", "pp0_dst_0840a609", "-c"]
+        subprocess.run([*sql, "REVOKE SELECT ON public.contents FROM service_role"], check=True)
+        try:
+            for _ in range(2):
+                require(client.get("/ready").status_code == 503, "Readiness ignored access loss")
+                require(client.get("/health").status_code == 200, "Liveness failed")
+        finally:
+            subprocess.run([*sql, "GRANT SELECT ON public.contents TO service_role"], check=True)
+        client.get("/ready").raise_for_status()
+        print("Restored database access: ready 200 -> 503 twice -> 200, health 200")
+        history = client.get(f"/chat/history/{LESSON}").raise_for_status().json()
+        require([m["role"] for m in history["messages"]] == ["user"], "Unexpected chat history")
         doc = client.get(f"/contents/{LESSON}").raise_for_status().json()
         deck = client.get(f"/flashcards/{LESSON}").raise_for_status().json()
         quiz = client.get(f"/quiz/{LESSON}").raise_for_status().json()
