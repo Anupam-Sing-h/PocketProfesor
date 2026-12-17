@@ -55,3 +55,42 @@ BEGIN
 END;
 $$;
 ROLLBACK;
+
+BEGIN;
+SET LOCAL search_path = pg_catalog, public;
+DO $$
+DECLARE
+    lesson constant uuid := '10000000-0000-4000-8000-000000000001';
+BEGIN
+    IF current_database() !~ '^pp0_(src|dst)_[0-9a-f]{8}$' OR inet_client_addr() IS NOT NULL
+       OR current_setting('listen_addresses') <> '' THEN
+        RAISE EXCEPTION 'Constraint probes require the isolated lab';
+    END IF;
+    BEGIN
+        INSERT INTO study_progress(content_id) VALUES (lesson);
+        RAISE EXCEPTION 'Duplicate progress was accepted';
+    EXCEPTION WHEN unique_violation THEN NULL;
+    END;
+    BEGIN
+        INSERT INTO study_progress(content_id) VALUES ('10000000-0000-4000-8000-000000000099');
+        RAISE EXCEPTION 'Orphan progress was accepted';
+    EXCEPTION WHEN foreign_key_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE contents SET status='invalid' WHERE id=lesson;
+        RAISE EXCEPTION 'Invalid status was accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    DELETE FROM contents WHERE id=lesson;
+    IF NOT FOUND OR EXISTS (SELECT FROM chunks WHERE content_id=lesson)
+       OR EXISTS (SELECT FROM flashcards WHERE content_id=lesson)
+       OR EXISTS (SELECT FROM quizzes WHERE content_id=lesson)
+       OR EXISTS (SELECT FROM study_progress WHERE content_id=lesson)
+       OR EXISTS (SELECT FROM chat_history WHERE content_id=lesson)
+       OR (SELECT count(*) FROM chunks) <> 1 THEN
+        RAISE EXCEPTION 'Cascades failed or affected the other lesson';
+    END IF;
+    RAISE NOTICE 'Constraints passed: uniqueness, orphan rejection, status, five cascades';
+END;
+$$;
+ROLLBACK;
