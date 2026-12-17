@@ -18,7 +18,7 @@ Goal: Make it safe to study private material, preserve previous work when genera
 
 Allow **30–51 focused days through Phase 6** for one developer. This is a planning range. Re-estimate after the schema review and worker trial. It excludes waiting for provider access, migration windows and pilot observation.
 
-**Proposed release policy.** Keep development private with synthetic data through Phase 2. Apply urgent containment immediately if a deployment is exposed. Passing Phase 1 alone does not authorize a public release. Use an isolated staging environment for Phases 3–5. Decide whether to invite a limited pilot after Phase 5. A broader rollout needs a separate decision based on pilot evidence.
+**Approved release policy.** Keep development private with synthetic data through Phase 2. Use isolated staging for Phases 3–5. Require the [release gates](PHASE-0.md#10-progressive-release-approved) before private cloud use. After Phase 5 consider a separately approved invitation pilot, then controlled public beta and wider availability. No phase automatically authorizes exposure.
 
 **How to use this plan.** Each slice covers one phase. Split the numbered tasks into reviewable changes. Record a failing regression before repairing a bug, rerun it on the same fixture afterwards, and retain dated results against the candidate revision. Require independent review before merging. Keep credentials and user material out of evidence. Proposed paths and commands below describe future deliverables.
 
@@ -26,20 +26,20 @@ Proof levels indicate the minimum evidence. L1 covers automated checks. L2 exerc
 
 ## Slice 1. Phase 0. Establish a recoverable baseline
 
-**17 December 2026 · Step 1 verified locally. Phase 1A remains on hold.** [Recovery procedure and evidence](PHASE-0.md). Clean installation, CLI reset, synthetic restore and FastAPI reads and writes through PostgREST passed. Supabase remains inactive. Render and both Vercel production projects were suspended or paused at last verification. Preview protection was unchanged. Vercel backend settings no longer include YOUTUBE_COOKIES. Older deployments may retain it. The owner reports Google session cleanup and a standard Gemini key on the Free tier. Verify source revocation, key restrictions, deployment mapping and model limits before restart. Hosted recovery and the full managed stack remain unverified. Decide release scope, ownership and recovery targets next.
+**17 December 2026 · Phase 0 complete. GO for local Phase 1A engineering only.** [Recovery evidence and decisions](PHASE-0.md). All three baseline checks passed. All ten decisions are approved. Supabase and Render were confirmed inactive or suspended. Vercel production pauses were confirmed in the dashboards. Keep services paused. Preview isolation, Google session revocation, hosted recovery, provider limits and the complete managed stack remain unverified. Start fresh without legacy data. No deployment, spending or publication is authorized.
 
 - Depends on: none
-- Files: `docs/`, `README.md`, `backend/app/models/schemas.py`, `frontend/src/types/index.ts` and proposed `supabase/migrations/`.
+- Files: `docs/PHASE-0.md`, `docs/ROADMAP.md`, ignore rules and `supabase/`. Application code and README were inspected only.
 - Change: establish what is running and how to reproduce it before changing data.
-- User sees: a restricted demo while ownership and recovery remain unverified.
+- User sees: production stays offline during local engineering.
 
 ### Tasks
 
 1. Inventory the frontend, API, database and storage environments. Record deployed commits, runtime versions, public entry points, backup schedule and configuration **names**. Verify the local `v0-legacy` reference and the audited hotfix revision separately from deployment status.
 2. If a public installation has no ownership checks, restrict it to approved operators or suspend access. Check the provider budget. Retire any personal YouTube session used by the server and revoke that session at its source. Keep a transcript paste option in the design.
 3. Capture a schema-only baseline from an authorized database. Review table and ID types, constraints, cascades, grants, RLS policies, storage rules, extensions, vector dimensions, indexes and `match_chunks`. Compare with historical SQL and both API type definitions. Exclude data, secrets and environment-specific roles from version control.
-4. Recreate the schema locally. Seed synthetic content, cards, questions, chunks, progress and messages. Record how to back up and restore in an isolated target. Decide how to quarantine legacy rows with unknown owners before migration.
-5. Document clean setup prerequisites, the current failing checks and any external blockers. Confirm whether the next milestone is a private tool or a hosted pilot. The remaining plan assumes a hosted pilot.
+4. Recreate the schema locally. Seed synthetic content, cards, questions, chunks, progress and messages. Record how to back up and restore in an isolated target. Keep the legacy project isolated. Start the new service empty.
+5. Document clean setup prerequisites, failing checks and external blockers. The owner [approved a private first release](PHASE-0.md#1-audience-approved-on-17-december-2026) with room for future multi-user access. The [approved study workflow](PHASE-0.md#2-initial-release-scope-approved-on-17-december-2026) includes AI-generated study schedules, mind maps and knowledge graphs. The [input plan](PHASE-0.md#3-supported-learning-materials-approved-on-17-december-2026) includes limited YouTube playlist and GitHub repository imports. The [cloud AI decision](PHASE-0.md#4-cloud-ai-direction-revised-on-17-december-2026) retains both tutor modes and nine quality standards. Use one hosted API, managed Supabase and a browser frontend. No local model or local worker is required. Apply [cost controls](PHASE-0.md#8-controlled-spending-approved) and the [fresh start](PHASE-0.md#9-fresh-start-approved). All later pilot work is conditional on separate approval.
 
 ### Acceptance criteria
 
@@ -54,7 +54,7 @@ Proof levels indicate the minimum evidence. L1 covers automated checks. L2 exerc
 
 ## Slice 2. Phase 1A. Reopen the security release
 
-Dependency work can start during the inventory. Keep the release on hold until recovery is verified.
+Phase 0 supports local dependency work. Keep hosted access on hold until the new environment passes recovery and release checks.
 
 - Depends on: slice 1
 - Files: `frontend/package*.json`, `backend/requirements.txt`, proposed `backend/pyproject.toml` and `backend/uv.lock`, `backend/tests/`, `backend/app/main.py`, `backend/app/routers/`, `.github/workflows/` and `README.md`.
@@ -97,7 +97,7 @@ Use the captured schema and the test harness to add safe replacement. Ownership 
 1. Add malformed-output, failed-write and concurrent-regeneration tests against a disposable database. Require nonempty fields, allowed difficulties, distinct questions, four unique options and one answer among them. Validate the entire set before writing.
 2. Save immutable set versions with stable item IDs. Insert and activate a complete version in one transaction. Reject stale concurrent updates or serialize them. Deduplicate retries with a request ID. Keep old versions reachable by existing attempts.
 3. Fix the stale quiz callback. Bind submissions to one quiz version. Send no answer key or explanation before grading. Return stored question IDs, one rounding rule and a persisted result. Replace local fallback grading with retry that preserves selected answers.
-4. Bound navigation inside the state update, cancel pending transitions on deck change and reset touch coordinates on every gesture. Separate taps, horizontal swipes and vertical scroll. Scope shortcuts to active controls. Remove fabricated completion percentages. Preserve legacy totals separately from recall data.
+4. Bound navigation inside the state update, cancel pending transitions on deck change and reset touch coordinates on every gesture. Separate taps, horizontal swipes and vertical scroll. Scope shortcuts to active controls. Remove fabricated completion percentages. Keep synthetic legacy totals separate from recall data.
 5. Distinguish retrieval failure, zero matches, generation interruption and persistence failure. Load the newest ten messages in chronological order. Require an explicit terminal event for success. Handle an incomplete stream and let the learner retry without duplicate messages.
 6. Replace timer-based upload claims and hardcoded quota diagnoses with truthful pending, unavailable and failed states. Stop overlapping polls and distinguish a temporary network outage from a failed processing job.
 
@@ -116,7 +116,7 @@ Use the captured schema and the test harness to add safe replacement. Ownership 
 
 ## Slice 4. Phase 2. Isolate accounts and limit spending
 
-Build on the captured schema and versioned study records.
+Build a separate secure schema using the captured application contract as reference. Exclude the guarded local legacy migration from hosted deployment.
 
 - Depends on: slice 1, 2, 3
 - Files: `supabase/migrations/`, `backend/app/database.py`, authentication dependencies, all routers, `frontend/src/lib/api.ts`, `frontend/src/app/api/` and sign-in pages.
@@ -126,7 +126,7 @@ Build on the captured schema and versioned study records.
 ### Tasks
 
 1. Choose the session boundary before removing proxy routes. Document token verification, expiry, sign-out and cookie protections where applicable. Verify identity on FastAPI requests even when a Next.js route forwards them.
-2. Add owner references in stages. Map known owners, quarantine ambiguous records, reconcile counts, then enforce required ownership and parent-child consistency. Include material versions, attempts, reviews, messages, chunks, objects and future jobs.
+2. Require ownership and parent-child consistency from the first write in the empty environment. Include material versions, attempts, reviews, messages, chunks, objects and future jobs. Do not import or map legacy records.
 3. Apply RLS and grants for every operation, including search RPCs and storage. Use a user-scoped client for web traffic. Remove privileged credentials from the web process and minimize worker privileges.
 4. Define per-user and global budgets for upload size, daily tokens, requests and concurrent work. Reserve usage atomically before dispatch, release abandoned reservations and reconcile actual costs. Define what happens when quotas reset.
 5. Add local integration tests with two accounts and anonymous sessions. Exercise reads, writes, generation, history deletion, search and storage through each supported access path. Verify sign-out clears cached private views.
@@ -134,18 +134,18 @@ Build on the captured schema and versioned study records.
 ### Acceptance criteria
 
 - [ ] Protected requests without a valid session return 401. Account B can neither see nor change account A's rows, results or files. Both accounts can still use their own material.
-- [ ] The migration reconciles all original records to verified owners or quarantine. No unexplained row loss or cross-owner references remain.
+- [ ] Before seeding, the new library is empty and has no legacy connection or objects. Two synthetic accounts have no cross-owner access or references.
 - [ ] Web requests work without service-role credentials. Search and storage tests enforce the same ownership rules as ordinary tables.
 - [ ] At a test quota of two jobs, three concurrent distinct submissions admit at most two. The excess receives 429 and no provider call. Replaying a request spends once. Usage resets as documented.
 
 ### Verification and rollback
 
 - Proof: L3. Reset local Supabase, seed A and B, run the ownership and quota matrix against real policies and inspect both accounts' records and provider call counts after reload. Use L4 for access regressions.
-- Rollback: disable new writes and keep access restricted. Restore the last verified owner map or roll forward with a corrective migration. Never switch off RLS as a fallback.
+- Rollback: disable new writes and keep access restricted. Restore a verified backup of the new environment or roll forward with a corrective migration. Never disable RLS or reconnect the legacy database.
 
 ## Slice 5. Phase 3. Make ingestion recoverable
 
-Verify that the chosen host can run a worker and estimate its idle cost first.
+Test resumable batches on the chosen host and estimate operating costs first. Here, a worker means the code executing a job. A separate hosted process is optional if the same recovery checks pass without it.
 
 - Depends on: slice 4
 - Files: `backend/app/routers/content.py`, `backend/app/services/`, proposed worker and jobs migrations, `frontend/src/app/api/process-video/`, `frontend/src/hooks/use-content-status.ts` and upload views.
@@ -191,6 +191,7 @@ Use the source locations, immutable versions and usage measurements from Phase 3
 4. Replace prefix truncation with section-aware allocation under a declared budget. Preserve original offsets across whitespace normalization and translation. Detect duplicates and include source references on questions and cards. Expose omitted sections when full coverage is impossible.
 5. Treat documents and history as untrusted content, separate from system instructions. Disable unsolicited remote images. Return stable source IDs, previews and exact locations. Open the right page or seek to the matching segment. Fall back to the excerpt if playback is unavailable.
 6. Persist embedding model, dimension and preprocessing version. Compare filtered exact retrieval with any proposed index or model using the same fixtures. If a change wins, build a separate index, verify it, then switch reads. Keep the old index during the rollback window.
+7. Generate study schedules from learner availability and goals, mind maps from source topics and knowledge graphs from supported relationships. Save validated results per learner and preserve the last good version on failure.
 
 ### Acceptance criteria
 
@@ -228,6 +229,7 @@ Keep the session, job and source contracts established in Phases 2–4.
 - [ ] A browser test signs in, uploads a PDF, waits for readiness, reviews cards, submits a quiz, follows a citation, reloads and verifies saved results. Repeat on a mobile viewport and test navigation with keyboard only.
 - [ ] The failure matrix preserves existing work and gives a recovery action. No critical or serious automated accessibility findings remain on the tested pages. Manual checks cover focus, gestures and shortcut conflicts.
 - [ ] Clean CI, production build, current dependency scans, two-account isolation, staging provider checks and restore rehearsal all pass on the candidate. No P0 or P1 finding is open for an enabled workflow. Record pilot scope and stop conditions before inviting anyone.
+- [ ] Before the first private release, exercise the full Decision 2 workflow in a browser. Reload a schedule that respects fixture availability, follow a mind map topic and a knowledge graph relationship back to supporting passages, then confirm a failed regeneration preserves all three. Verify another account cannot access them.
 
 ### Verification and rollback
 

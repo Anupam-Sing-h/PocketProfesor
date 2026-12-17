@@ -1,8 +1,12 @@
 # PocketProfessor recovery baseline
 
-Updated 17 December 2026 | Local only | **NO-GO for Phase 1A**
+Updated 17 December 2026 | Private local branch | **GO for local Phase 1A engineering only**
 
-## Release gates
+## Phase 0 closeout
+
+All ten decisions are approved. Phase 1A can address dependency and release checks locally after a separate instruction. No later phase has started. Keep production paused, previews restricted and tests synthetic. No approval to publish, spend, import data or deploy follows from this assessment. Never include the isolated legacy migration in a hosted migration chain.
+
+### Acceptance evidence
 
 - [x] Known production services paused or suspended. The provider checks below cover Supabase, Render and both Vercel production deployments. Preview access is owner-reported. Gemini controls and the restart decision remain open.
 - [x] Empty rebuild and sample identifiers. The Supabase CLI applied the migration to a disposable database. FastAPI read restored IDs 41 and 42 through PostgREST. SQL independently confirmed that a progress update changed only the restored target.
@@ -10,7 +14,7 @@ Updated 17 December 2026 | Local only | **NO-GO for Phase 1A**
 
 ### Git evidence
 
-Ran `git branch -avv`, `git log --all`, `git ls-remote --symref origin` with HEAD, heads and tags, `gh repo view` and `gh pr view 1`. The old Learning-Platform origin resolves to public Anupam-Sing-h/PocketProfesor. Remote HEAD and local main were 704107d. Remote fix/legacy-security-hotfix and local equivalent were b31c1dc. Draft #1 was open to main at that head. Tag v0-legacy resolved to 20e7118 locally and remotely. Main differs from the tag only in README.
+Ran `git branch -avv`, `git log --all`, `git ls-remote --symref origin` with HEAD, heads and tags, `gh repo view` and `gh pr view 1`. The old Learning-Platform origin resolves to public Anupam-Sing-h/PocketProfesor. Remote HEAD and local main were 704107d. Remote fix/legacy-security-hotfix and local equivalent were b31c1dc. Draft #1 was open to main at that head. Tag v0-legacy resolved to 20e7118 locally and remotely. Main differs from the tag only in README. Step 3 repeated the remote reference and PR checks. Only main and the hotfix were published. Draft #1 remained open. The application diff against 840a609 was empty. The local L3 bundle for 1631e5f is in `.proof/20261217T084448Z-phase0-step1-final`.
 
 Local phase-1-security-hotfix ends at 5c0061d. Its child docs/refresh-audit-roadmap at 840a609 is the base of chore/phase-0-baseline, created with `git switch --no-track -c chore/phase-0-baseline 840a609`. These three branches were absent from remote heads. At creation `git rev-list --left-right --count main...HEAD` gave 1 and 8. The public hotfix has a different history. `git diff --stat b31c1dc 840a609` showed only README, audit and roadmap. No merge needed. Keep this history private even if a later tip removes those files. The root ignore protects the untracked historical transcript from ordinary staging on this branch.
 
@@ -32,7 +36,7 @@ The 90-day view showed 97,299 input tokens and 72,257 output tokens, with 429 an
 
 The owner reports no custom domain. [Vercel assigns addresses](https://vercel.com/docs/domains/working-with-domains) and [Standard Protection excludes production domains](https://vercel.com/docs/deployment-protection). [Render web services](https://render.com/docs/web-services) have a separate default address. The Supabase connector provided catalog access. Render and Vercel status checks are recorded below. No live application probes were made. Public reachability and any past misuse remain unknown.
 
-At 704107d, backend/app/main.py registers routers without identity checks. backend/app/database.py uses a shared service key. backend/app/routers/content.py:229-249 lists full rows and deletes by ID. Legacy diagnostic handlers remain on main. Frontend protection alone leaves direct API routes independent. Keep both API deployments offline until access controls are verified. Check each alias before opening traffic. Review access and cost logs privately. Identify and revoke any associated personal Google session with owner approval. Keep transcript paste in scope. Confirm preview credentials and databases are isolated. Keep unknown-owner rows and their related objects inaccessible pending verified ownership. Reconcile counts before assigning anything. Never infer ownership from time or a shared account.
+At 704107d, backend/app/main.py registers routers without identity checks. backend/app/database.py uses a shared service key. backend/app/routers/content.py:229-249 lists full rows and deletes by ID. Legacy diagnostic handlers remain on main. Frontend protection alone leaves direct API routes independent. Keep both API deployments offline until access controls are verified. Check each alias before opening traffic. Review access and cost logs privately. Identify and revoke any associated personal Google session with owner approval. Keep transcript paste in scope. Confirm preview credentials and databases are isolated. Keep all legacy rows and related objects isolated under Decision 9. No assignment or migration is planned.
 
 ### YouTube session check on 17 December 2026
 
@@ -103,7 +107,7 @@ The owner authorized Render suspension, then both Vercel production pauses. Serv
 
 Local observations are in `.proof/render-suspension.json` and `.proof/vercel-production-pauses.json`. The 503 message came from Vercel's dashboard. No external HTTP probes were made. [Pausing Vercel production](https://vercel.com/docs/projects/managing-projects#pausing-a-project) leaves previews intact. The owner reports authenticated previews. Verify their access rules and separation from production credentials before using them. Gemini settings were untouched.
 
-The connectors became available later. Render had no selected workspace. The Vercel project lookup showed Node 24.x and all_except_custom_domains for the frontend, without a pause field. The backend lookup returned 404 and the scoped project list contained only the frontend. These reads did not independently establish pause status. Confirm connector scope before relying on it for recovery.
+Step 3 plugin checks returned INACTIVE for Learning Platform and suspended for PocketProfesor in My Workspace. Both Vercel lookups succeeded but omitted pause status. The dashboard confirmations above remain the latest pause evidence. Recheck access and preview isolation before hosted work.
 
 Do not resume services automatically. Confirm recovery access, provider budgets, session retirement and application protections first. Obtain owner approval for the exact services and revision. Render and Vercel have different last deployment records. Check each target before routing traffic.
 
@@ -155,6 +159,78 @@ The API returns content_id on the card set while TypeScript also requires it per
 
 Review found that a standalone guard could allow later grants when a SQL client continued after errors. The migration now runs in a transaction. The negative test checks the unmarked database with default psql error handling. Both identity checks now require is_called. The earlier UUID evidence covers only the historical experiment. Local proof stays under the ignored .proof directory. The secret scanner used built-in patterns because gitleaks was unavailable. A second review recommended an internal timeout in case the host runner disconnects. The container now enforces 150 seconds with a 10-second kill grace period. A shortened timeout test exited 124. Docker showed no remaining test containers.
 
-## Decision requested
+## Product decisions
 
-Start with a private single-operator tool using synthetic PDFs and pasted transcripts. Verify that a question can be traced to its source. Defer invitations. Decide the intended audience, permitted sources, acceptable recovery point and downtime, and who can verify legacy ownership. Confirm provider spending limits and containment before progressing.
+### 1. Audience approved on 17 December 2026
+
+The long-term goal is for anyone to study through a browser without installing software. Start with the owner's private account. Expand through an invitation pilot and then consider public registration after privacy, reliability and cost checks. Each expansion requires separate approval. This choice grants no ownership of legacy rows and leaves production paused.
+
+### 2. Initial release scope approved on 17 December 2026
+
+The owner chose Option B with three additions for the first private release. The learner can organize a personal library, read structured notes, ask a source-grounded AI tutor questions, check citations, practise flashcards, take quizzes with explanations and review mistakes. Track actual study activity and performance, let the learner resume a session and preserve existing material if regeneration fails.
+
+Include AI-generated study schedules, mind maps and knowledge graphs in that release. These are product requirements. Implementation and verification remain pending.
+
+### 3. Supported learning materials approved on 17 December 2026
+
+The owner chose Option B with YouTube playlists and GitHub repositories. Deliver the first release incrementally.
+
+1. Start with text-based PDFs, pasted notes and transcripts, and public YouTube videos with permitted transcript access. Offer manual paste when automatic retrieval fails. Avoid personal session cookies.
+2. Add DOCX, PPTX, TXT, Markdown and pasted or uploaded source code.
+3. Add public web articles and limited collection imports. For public playlists, let the learner select individual videos and show skipped items. For public GitHub repositories, let the learner select documentation and text source files at a fixed revision. Never run repository code. Exclude credentials, binary files and generated dependencies.
+
+The collection limits are a proposed first implementation. Preserve source locations where available. Preview the selection before processing and set item and size limits in Decision 8. Approval of an input format grants no permission to transmit its contents to an AI provider.
+
+### 4. Cloud AI direction revised on 17 December 2026
+
+Keep the provider interface, both tutor modes and all nine quality standards. Use server-side cloud generation and embeddings with one approved provider initially. Omit local model integration from the first release. Use ordinary application code for parsing, grading and progress where possible. No provider, model, spend or transfer of material has been authorized. Verify eligibility, retention, quotas and cost before enabling each provider. Review [Gemini API terms](https://ai.google.dev/gemini-api/terms) against intended use and audience before any rollout.
+
+Source-only tutoring is the default. Cite imported material and acknowledge gaps. Extended explanation mode may add clearly labeled model knowledge and examples. Switching tutor modes does not authorize sending material elsewhere.
+
+The owner approved nine quality standards.
+
+1. Ground factual claims in supporting passages.
+2. Acknowledge insufficient evidence instead of guessing.
+3. Check coverage across the source and disclose omissions.
+4. Validate structured outputs before saving them.
+5. Preserve previous results until replacements pass validation.
+6. Distinguish missing evidence, failed retrieval and incomplete generation.
+7. Compare models on the same tasks and scoring criteria.
+8. Explain hosted storage before upload. Require separate permission for AI processing and send only necessary excerpts.
+9. Reuse results and bound inference costs.
+
+Local inventory from Get-CimInstance, nvidia-smi and Get-PSDrive showed an eight-core Ryzen 7 5800H, about 15 GiB of usable RAM, a GTX 1650 with 4 GiB of video memory and about 62 GiB free on C. Model performance remains untested.
+
+### 5. Modular architecture approved
+
+Keep Next.js, one FastAPI backend and Supabase Postgres with pgvector. Keep long job state in the database. Prefer resumable batches using shared backend code. Defer a dedicated worker unless testing shows a need. Require interruption and replay checks before enabling large imports. No learner device runs a worker.
+
+### 6. Private accounts approved
+
+Use Supabase Auth with owner-only access, closed registration and MFA before remote access. Verify identity in FastAPI and enforce ownership through user-scoped database access and private storage policies. Keep secrets on the server. Test with two users and an anonymous session before using private material.
+
+### 7. Hosted browser access selected
+
+The owner authorized a cloud design. The proposed topology uses a hosted Next.js frontend, one hosted FastAPI service and managed Supabase for Auth, Postgres and private Storage. Keep Docker for development and recovery. No hosting purchase, deployment or restart is authorized. [Render Free](https://render.com/docs/free) sleeps after 15 idle minutes and is unsuitable for production. Confirm hosting terms and capacity before a pilot.
+
+### 8. Controlled spending approved
+
+Use eligible free infrastructure first. Development has a ₹0 budget. Planning ceilings of ₹500 per month for personal use and ₹1,500 for a small pilot require separate spending approval. Reassess public pricing from measured use. No paid calls or upgrades are authorized.
+
+Start with one import and one generation at a time per account. Initial targets are PDF 20 MB and 200 pages, DOCX 10 MB, PPTX 15 MB, pasted text 100,000 characters, video two hours, five selected videos or 20 repository files per batch. Verify transport, extracted size and token limits first. Reject oversized input explicitly.
+
+Reuse unchanged results. Reserve costs before dispatch, count embeddings and retries, and enforce account and global budgets. Warn at 50%, 75% and 90%. Stop new paid operations at 100% and preserve access to saved material.
+
+### 9. Fresh start approved
+
+Start with a separate secure environment and empty library. No legacy accounts, files, records, embeddings, credentials or history transfer. Leave the old project paused and untouched. Do not reset, delete, export, restore or assign old records. The provider may eventually make it unrecoverable. Review status by 1 March 2027. The new release has no dependency on recovering it.
+
+The local archive proves synthetic recovery only. Define retention, acceptable loss and downtime for new data before private use. Test independent encrypted backup and isolated restoration of records and files, including ownership and search. [Database backups exclude Storage object bytes](https://supabase.com/docs/guides/platform/backups). The 9B schedule was not selected.
+
+### 10. Progressive release approved
+
+Keep development synthetic. Require separate approval at each transition to private cloud use, an invitation pilot of up to five trusted adults, controlled public beta and wider availability. Verify provider eligibility and audience restrictions first.
+
+Before real use require independent review, no unresolved critical or high-risk release blockers, all isolation tests passing, exact deterministic grading on fixtures, safe regeneration, tested restore, no silent truncation or false completion, enforced concurrent budgets and keyboard and mobile support. Define the benchmark, scoring and critical failure rules before testing. Target at least 95% each for factual correctness and citation accuracy. These are future targets.
+
+Measure pilot feedback, reliability, learning outcomes and costs. Before public beta verify abuse prevention, account verification, terms, privacy disclosures, export and deletion, monitoring and sustainable funding. Require operational evidence before wider release.
