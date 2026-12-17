@@ -16,8 +16,12 @@ import type { ChatMessage, Content } from "@/types";
 
 export default function ChatPage() {
     const params = useParams();
-    const router = useRouter();
     const contentId = params.id as string;
+    return <Conversation key={contentId} contentId={contentId} />;
+}
+
+function Conversation({ contentId }: { contentId: string }) {
+    const router = useRouter();
 
     const [content, setContent] = useState<Content | null>(null);
     const [allMessages, setAllMessages] = useState<ChatMessage[]>([]);
@@ -26,41 +30,34 @@ export default function ChatPage() {
     const [inputValue, setInputValue] = useState("");
     const [isStreaming, setIsStreaming] = useState(false);
     const [streamingText, setStreamingText] = useState("");
-    const [streamingSources, setStreamingSources] = useState<string[]>([]);
+    const [failure, setFailure] = useState<{ turn: ChatMessage; reason: string } | null>(null);
+    const [loadingHistory, setLoadingHistory] = useState(true);
     const [sessionId, setSessionId] = useState<string>("");
 
     const messagesEndRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
-        // Generate new session on load if not set
-        setSessionId(crypto.randomUUID());
-
-        if (contentId) {
-            fetchContentDetails();
-            fetchHistory();
-        }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
+        let active = true;
+        api.getContent(contentId).then(data => {
+            if (active) setContent(data);
+        }).catch(() => {
+            if (active) toast.error("Document details are unavailable.");
+        });
+        api.getChatHistory(contentId).then(({ messages }) => {
+            if (!active) return;
+            setAllMessages(messages);
+            const latest = messages.at(-1)?.session_id ?? crypto.randomUUID();
+            setSessionId(latest);
+            setMessages(messages.filter(msg => msg.session_id === latest));
+        }).catch(() => {
+            if (!active) return;
+            setSessionId(crypto.randomUUID());
+            toast.error("Chat history is unavailable.");
+        }).finally(() => {
+            if (active) setLoadingHistory(false);
+        });
+        return () => { active = false; };
     }, [contentId]);
-
-    const fetchContentDetails = async () => {
-        try {
-            const data = await api.getContent(contentId);
-            setContent(data);
-        } catch (e) {
-            console.error(e);
-        }
-    };
-
-    const fetchHistory = async () => {
-        try {
-            const data = await api.getChatHistory(contentId);
-            if (data && data.messages) {
-                setAllMessages(data.messages);
-            }
-        } catch (e) {
-            console.error(e);
-        }
-    };
 
     const sessions = (() => {
         const map = new Map<string, { id: string, preview: string, date: string, count: number }>();
@@ -94,7 +91,7 @@ export default function ChatPage() {
 
     const handleSendMessage = async (e: FormEvent) => {
         e.preventDefault();
-        if (!inputValue.trim() || isStreaming) return;
+        if (!inputValue.trim() || isStreaming || loadingHistory) return;
 
         const userMessage = inputValue.trim();
         setInputValue("");
@@ -107,72 +104,64 @@ export default function ChatPage() {
             session_id: sessionId
         };
 
-        setMessages(prev => [...prev, newMsg]);
-        setAllMessages(prev => [...prev, newMsg]);
+        await send(newMsg);
+    };
+
+    const send = async (turn: ChatMessage) => {
+        setFailure(null);
+        setMessages(prev => [...prev, turn]);
         setIsStreaming(true);
         setStreamingText("");
-        setStreamingSources([]);
 
         try {
             let fullText = "";
-            let finalSources: string[] = [];
-
-            const stream = api.chat(contentId, userMessage, sessionId);
-
-            for await (const chunk of stream) {
-                let data;
-                try {
-                    data = JSON.parse(chunk);
-                } catch {
-                    console.error("Parse error chunk", chunk);
-                    continue;
-                }
-                if (data.type === 'chunk') {
-                    fullText += data.content;
+            let sources: ChatMessage["sources"] = [];
+            for await (const event of api.chat(contentId, turn.message, sessionId, turn.id)) {
+                if (event.type === "chunk") {
+                    fullText += event.content;
                     setStreamingText(fullText);
-                } else if (data.type === 'sources') {
-                    finalSources = data.sources;
-                    setStreamingSources(finalSources);
-                } else if (data.type === 'error') {
-                    // Handled by the catch below: toast + no empty assistant bubble.
-                    throw new Error(data.message || "The AI service failed to respond.");
-                } else if (data.type === 'done') {
-                    break;
+                } else {
+                    sources = event.sources;
                 }
             }
 
-            const assistantMsg: ChatMessage = {
+            const assistant: ChatMessage = {
                 id: crypto.randomUUID(),
                 role: "assistant",
                 message: fullText,
-                sources: finalSources,
+                sources,
                 created_at: new Date().toISOString(),
                 session_id: sessionId
             };
 
-            setIsStreaming(false);
-            setMessages(prev => [...prev, assistantMsg]);
-            setAllMessages(prev => [...prev, assistantMsg]);
-            setStreamingText("");
-            setStreamingSources([]);
-
+            setMessages(prev => [...prev, assistant]);
+            setAllMessages(prev => [...prev, turn, assistant]);
         } catch (error) {
-            toast.error("Failed to send message", { description: error instanceof Error ? error.message : "Unknown error" });
+            setMessages(prev => prev.filter(msg => msg.id !== turn.id));
+            setFailure({ turn, reason: error instanceof Error ? error.message : "Connection failed." });
+        } finally {
+            setStreamingText("");
             setIsStreaming(false);
         }
     };
 
     const clearHistory = async () => {
+        setLoadingHistory(true);
         try {
             await api.clearChatHistory(contentId);
             setAllMessages([]);
+            setFailure(null);
             setMessages([]);
             setSessionId(crypto.randomUUID());
             toast.success("Chat history cleared");
         } catch (error) {
             toast.error("Failed to clear history", { description: error instanceof Error ? error.message : "Unknown error" });
+        } finally {
+            setLoadingHistory(false);
         }
     };
+
+    const busy = isStreaming || loadingHistory;
 
     return (
         <div className="flex flex-col h-[calc(100vh-80px)] md:h-[calc(100vh-100px)] max-w-5xl mx-auto w-full pt-4 pb-6 px-4">
@@ -196,13 +185,13 @@ export default function ChatPage() {
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                    <Button variant="ghost" size="icon" onClick={clearHistory} title="Clear Chat">
+                    <Button variant="ghost" size="icon" disabled={busy} onClick={clearHistory} title="Clear Chat">
                         <Trash2 className="h-4 w-4 text-muted-foreground hover:text-destructive transition-colors" />
                     </Button>
 
                     <Sheet>
                         <SheetTrigger asChild>
-                            <Button variant="outline" size="sm" className="hidden sm:flex">
+                            <Button variant="outline" size="sm" disabled={busy} className="flex">
                                 <History className="h-4 w-4 mr-2" /> History
                             </Button>
                         </SheetTrigger>
@@ -211,7 +200,7 @@ export default function ChatPage() {
                                 <SheetTitle>Chat History</SheetTitle>
                                 <SheetDescription className="flex justify-between items-center pr-6">
                                     <span>Previous sessions for this document.</span>
-                                    <Button size="sm" variant="outline" onClick={() => { setSessionId(crypto.randomUUID()); setMessages([]); }}>
+                                    <Button size="sm" variant="outline" onClick={() => { setSessionId(crypto.randomUUID()); setMessages([]); setFailure(null); }}>
                                         New Chat
                                     </Button>
                                 </SheetDescription>
@@ -226,6 +215,7 @@ export default function ChatPage() {
                                                 key={sess.id}
                                                 onClick={() => {
                                                     setSessionId(sess.id);
+                                                    setFailure(null);
                                                     setMessages(allMessages.filter(m => m.session_id === sess.id));
                                                 }}
                                                 className={`w-full text-left p-4 rounded-xl border transition-all hover:bg-muted ${sessionId === sess.id ? 'bg-muted border-primary/50' : 'bg-background'}`}
@@ -251,7 +241,7 @@ export default function ChatPage() {
 
             {/* Chat Area */}
             <div className="flex-1 bg-muted/20 border-x relative overflow-hidden flex flex-col">
-                {messages.length === 0 && !isStreaming && (
+                {messages.length === 0 && !busy && !failure && (
                     <div className="absolute inset-0 flex flex-col items-center justify-center p-8 text-center animate-in fade-in duration-700 overflow-y-auto">
                         <div className="h-20 w-20 bg-primary/10 rounded-full flex items-center justify-center mb-6">
                             <Bot className="h-10 w-10 text-primary" />
@@ -285,7 +275,6 @@ export default function ChatPage() {
                                             id: "streaming",
                                             role: "assistant",
                                             message: streamingText,
-                                            sources: streamingSources,
                                             created_at: new Date().toISOString()
                                         }}
                                     />
@@ -295,6 +284,13 @@ export default function ChatPage() {
                                         <TypingIndicator />
                                     </div>
                                 )}
+                            </div>
+                        )}
+                        {failure && (
+                            <div role="alert" className="space-y-2">
+                                <ChatBubble message={failure.turn} />
+                                <p>Incomplete reply. {failure.reason}</p>
+                                <Button disabled={busy} onClick={() => send(failure.turn)}>Retry</Button>
                             </div>
                         )}
                         <div ref={messagesEndRef} className="h-px bg-transparent" />
@@ -311,13 +307,13 @@ export default function ChatPage() {
                             onChange={(e) => setInputValue(e.target.value)}
                             placeholder="Ask a question about this content..."
                             className="py-6 pl-4 pr-12 rounded-xl border-primary/20 bg-background/50 focus-visible:ring-primary/30 text-base"
-                            disabled={isStreaming}
+                            disabled={busy}
                             autoFocus
                         />
                     </div>
                     <Button
                         type="submit"
-                        disabled={!inputValue.trim() || isStreaming}
+                        disabled={!inputValue.trim() || busy}
                         size="icon"
                         className="h-12 w-12 rounded-xl shrink-0 transition-all hover:scale-105 active:scale-95 disabled:hover:scale-100 disabled:opacity-50"
                     >

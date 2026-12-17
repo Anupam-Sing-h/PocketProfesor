@@ -23,6 +23,7 @@ export interface Flashcard {
 }
 
 export interface FlashcardSet {
+    version_id: string;
     flashcards: Flashcard[];
     content_id: string;
 }
@@ -32,11 +33,11 @@ export interface QuizQuestion {
     id: number;
     question: string;
     options: string[];
-    correct_answer: string;
-    explanation: string;
 }
 
 export interface Quiz {
+    version_id: string;
+    latest_result: Pick<QuizEvaluation, "score" | "total" | "percentage"> | null;
     questions: QuizQuestion[];
     content_id: string;
 }

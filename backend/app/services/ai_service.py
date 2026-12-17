@@ -147,9 +147,14 @@ async def generate_stream(
             temperature=temperature
         )
     )
+    finish_reason = None
     for chunk in response:
+        if chunk.candidates:
+            finish_reason = chunk.candidates[0].finish_reason
         if chunk.text:
             yield chunk.text
+    if finish_reason != types.FinishReason.STOP:
+        raise RuntimeError("Model response incomplete")
 
 # The free tier allows very few requests per day (20 for gemini-2.5-flash), so
 # batches are large: a 25k-char transcript takes 2 calls instead of 7. 15k chars

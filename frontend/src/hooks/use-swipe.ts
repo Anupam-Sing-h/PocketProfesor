@@ -1,25 +1,32 @@
-import { useRef } from 'react';
+import { useRef } from "react";
 
-export function useSwipe(onSwipeLeft: () => void, onSwipeRight: () => void) {
-    const touchStartX = useRef(0);
-    const touchEndX = useRef(0);
-    const minSwipeDistance = 50;
+type Point = Pick<Touch, "clientX" | "clientY">;
 
-    const onTouchStart = (e: React.TouchEvent) => {
-        touchStartX.current = e.touches[0].clientX;
+export function swipeDistance(start: Point, end: Point) {
+    const dx = start.clientX - end.clientX;
+    const dy = start.clientY - end.clientY;
+    return Math.abs(dx) > Math.max(50, Math.abs(dy)) ? dx : 0;
+}
+
+export function useSwipe(onSwipeLeft: () => void, onSwipeRight: () => void, deck: unknown) {
+    const start = useRef<{ point: Point; deck: unknown } | null>(null);
+
+    return {
+        onTouchStart(event: React.TouchEvent) {
+            start.current = event.touches.length === 1 ? { point: event.touches[0], deck } : null;
+        },
+        onTouchCancel() {
+            start.current = null;
+        },
+        onTouchEnd(event: React.TouchEvent) {
+            const origin = start.current;
+            start.current = null;
+            if (!origin || origin.deck !== deck || !event.changedTouches.length) return;
+            const distance = swipeDistance(origin.point, event.changedTouches[0]);
+            if (!distance) return;
+            event.preventDefault();
+            if (distance > 0) onSwipeLeft();
+            else onSwipeRight();
+        },
     };
-
-    const onTouchMove = (e: React.TouchEvent) => {
-        touchEndX.current = e.touches[0].clientX;
-    };
-
-    const onTouchEnd = () => {
-        const distance = touchStartX.current - touchEndX.current;
-        if (Math.abs(distance) > minSwipeDistance) {
-            if (distance > 0) onSwipeLeft();  // Swipe left → next
-            else onSwipeRight();               // Swipe right → previous
-        }
-    };
-
-    return { onTouchStart, onTouchMove, onTouchEnd };
 }

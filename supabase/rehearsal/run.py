@@ -38,10 +38,12 @@ if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
 print("Local rehearsal image", image, flush=True)
 
 files = {name: here / name for name in (
-    "api_check.py", "rehearse.sh", "fixture.sql", "check.sql", "fingerprint.sql", "expected.txt",
+    "api_check.py", "study_check.py", "rehearse.sh", "fixture.sql", "check.sql", "fingerprint.sql", "expected.txt",
 )}
 for name in ("config.toml", "migrations/20261216140828_local_legacy_baseline.sql", "catalog.sql"):
     files["supabase/" + name] = here.parent / name
+for migration in (here.parent / "migrations").glob("20261217*.sql"):
+    files[migration.name] = migration
 tracked = subprocess.check_output(
     ["git", "ls-files", "-z", "--", "backend/app/*.py"], cwd=root
 ).decode().split("\0")

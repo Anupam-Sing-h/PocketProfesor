@@ -1,4 +1,5 @@
 import json
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter
 from sse_starlette.sse import EventSourceResponse
@@ -17,10 +18,16 @@ async def chat(request: ChatRequest):
     if len(request.message) > CHAT_MAX_CHARS:
         raise PublicError(413, "Chat message exceeds 4,000 characters.", code="chat_too_long")
 
+    try:
+        request_id = str(UUID(request.request_id)) if request.request_id is not None else str(uuid4())
+    except ValueError:
+        raise PublicError(422, "Invalid chat request ID.") from None
+
     async def events():
         try:
             async for event in rag_chat_stream(
-                content_id=request.content_id, message=request.message, session_id=request.session_id
+                content_id=request.content_id, message=request.message, session_id=request.session_id,
+                request_id=request_id,
             ):
                 yield event
         except Exception as exc:
@@ -38,7 +45,9 @@ async def get_chat_history(content_id: str, session_id: str | None = None):
     if session_id:
         query = query.eq("session_id", session_id)
 
-    result = query.order("created_at").execute()
+    result = (
+        query.order("created_at").order("request_id").order("role", desc=True).order("id").execute()
+    )
     return {"messages": result.data}
 
 @router.delete("/chat/history/{content_id}")

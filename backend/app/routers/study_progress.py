@@ -41,21 +41,5 @@ async def get_study_progress(content_id: str):
 
 @router.post("/study-progress/{content_id}/flashcard-reviewed", response_model=FlashcardReviewedResponse)
 async def update_flashcard_progress(content_id: str):
-    existing = supabase.table("study_progress") \
-        .select("*").eq("content_id", content_id).execute()
-
-    if existing.data:
-        new_count = existing.data[0].get("flashcards_reviewed", 0) + 1
-        supabase.table("study_progress").update({
-            "flashcards_reviewed": new_count,
-            "last_studied": "now()"
-        }).eq("content_id", content_id).execute()
-        return {"status": "success", "flashcards_reviewed": new_count}
-    else:
-        supabase.table("study_progress").insert({
-            "content_id": content_id,
-            "flashcards_reviewed": 1,
-            "quiz_score": 0,
-            "quiz_attempts": 0
-        }).execute()
-        return {"status": "success", "flashcards_reviewed": 1}
+    count = supabase.rpc("review_flashcard", {"p_content_id": content_id}).execute().data
+    return {"status": "success", "flashcards_reviewed": count}

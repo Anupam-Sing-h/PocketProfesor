@@ -23,9 +23,10 @@ MISSING = "10000000-0000-4000-8000-000000000003"
 class RestProxy(BaseHTTPRequestHandler):
     prefix = "/rest/v1"
     routes = {
-        "GET": {"/contents", "/flashcards", "/quizzes", "/study_progress", "/chat_history"},
-        "PATCH": {"/study_progress"},
-        "POST": {"/rpc/match_chunks"},
+        "GET": {"/contents", "/flashcards", "/quizzes", "/study_progress", "/chat_history",
+                "/study_versions", "/quiz_attempts"},
+        "POST": {"/rpc/match_chunks", "/rpc/activate_study_set", "/rpc/grade_quiz",
+                 "/rpc/review_flashcard", "/chat_history"},
     }
 
     def forward(self):
@@ -68,7 +69,7 @@ class RestProxy(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    do_GET = do_PATCH = do_POST = forward
+    do_GET = do_POST = forward
 
     def log_message(self, *_args):
         pass
@@ -91,7 +92,7 @@ def check_api():
     from app.services.vector_store import search_similar_chunks
 
     progress_path = f"/study-progress/{LESSON}"
-    with TestClient(app) as client:
+    with TestClient(app, raise_server_exceptions=False) as client:
         client.get("/ready").raise_for_status()
         sql = ["psql", "-Xq", "-v", "ON_ERROR_STOP=1", "pp0_dst_0840a609", "-c"]
         subprocess.run([*sql, "REVOKE SELECT ON public.contents FROM service_role"], check=True)
@@ -119,7 +120,8 @@ def check_api():
             and all(type(key) is int and abs(key) <= 2**53 - 1 for key in card_ids + question_ids),
             "Unexpected flashcard or quiz question IDs",
         )
-        payload = json.dumps({"content_id": LESSON, "answers": {question_ids[0]: "B"}})
+        payload = json.dumps({"content_id": LESSON, "answers": {question_ids[0]: "B"},
+                              "version_id": quiz["version_id"], "request_id": LESSON})
         require(
             json.loads(payload)["answers"] == {"42": "B"}
             and QuizAnswerRequest.model_validate_json(payload).answers == {42: "B"},
@@ -128,7 +130,7 @@ def check_api():
 
         control = client.get(f"/contents/{CONTROL}").raise_for_status().json()
         require(control["id"] == CONTROL, "Unexpected control identity")
-        for path in (f"/contents/{MISSING}", f"/flashcards/{CONTROL}", f"/quiz/{CONTROL}"):
+        for path in (f"/contents/{MISSING}", f"/flashcards/{CONTROL}", f"/quiz/{MISSING}"):
             require(client.get(path).status_code == 404, "Expected a scoped 404 response")
 
         hits = asyncio.run(search_similar_chunks([1.0] + [0.0] * 767, LESSON, match_count=3))
@@ -140,12 +142,14 @@ def check_api():
             "Unexpected vector search results",
         )
 
-        progress = {"content_id": LESSON, "flashcards_reviewed": 1, "quiz_score": 37.5, "quiz_attempts": 1}
+        progress = {"content_id": LESSON, "flashcards_reviewed": 0, "quiz_score": 0, "quiz_attempts": 0}
         require(client.get(progress_path).raise_for_status().json() == progress, "Unexpected restored progress")
         reviewed = client.post(f"{progress_path}/flashcard-reviewed").raise_for_status().json()
-        require(reviewed == {"status": "success", "flashcards_reviewed": 2}, "Unexpected review response")
-        progress["flashcards_reviewed"] = 2
+        require(reviewed == {"status": "success", "flashcards_reviewed": 1}, "Unexpected review response")
+        progress["flashcards_reviewed"] = 1
         require(client.get(progress_path).raise_for_status().json() == progress, "Unexpected updated progress")
+        from study_check import run
+        run(client, lambda label, passed: require(passed, label))
 
 
 def main():
@@ -180,7 +184,7 @@ def main():
             thread.join()
     print("FastAPI/PostgREST reads passed: card=41 question=42, scoped 404s, quiz key")
     print("FastAPI/PostgREST match_chunks passed: 2 scoped hits")
-    print("FastAPI/PostgREST progress passed: flashcards_reviewed=2")
+    print("Study transactions, grading, chat faults and progress passed")
 
 
 if __name__ == "__main__":

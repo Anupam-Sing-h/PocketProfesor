@@ -67,6 +67,18 @@ diff -u expected.txt actual
 echo 'Restored catalog matches hosted fingerprints'
 psql -XAtq -v ON_ERROR_STOP=1 "$dst" -c "SELECT version(), extversion FROM pg_extension WHERE extname='vector'"
 
+psql -Xq -v ON_ERROR_STOP=1 postgres -c "ALTER DATABASE $dst SET pp0.disposable = 'on'"
+psql -Xq -v ON_ERROR_STOP=1 "$dst" <<'SQL'
+INSERT INTO quizzes(content_id, question, options, correct_answer, explanation, order_index)
+SELECT id, 'Second?', '["First","Second","Third","Fourth"]', 'B', 'Second.', 0
+FROM contents WHERE title='Control';
+SQL
+for migration in 20261217*.sql; do
+    psql -Xq -v ON_ERROR_STOP=1 "$dst" -f "$migration"
+done
+psql -XAtq -v ON_ERROR_STOP=1 "$dst" <<'SQL' | grep -qx Second
+SELECT correct_answer FROM quizzes WHERE question='Second?';
+SQL
 export PGRST_DB_URI="postgresql://authenticator@/$dst?host=/work"
 export PGRST_SERVER_HOST=127.0.0.1 PGRST_SERVER_PORT=3000
 unset PGRST_DB_ANON_ROLE
@@ -97,9 +109,8 @@ PY
 python -B api_check.py
 for db in "$src" "$dst"; do
     expected=1
-    if [[ "$db" == "$dst" ]]; then expected=2; fi
     psql -XAtq -v ON_ERROR_STOP=1 "$db" <<'SQL' | grep -qx "$expected"
 SELECT flashcards_reviewed FROM study_progress WHERE content_id='10000000-0000-4000-8000-000000000001';
 SQL
 done
-echo 'Independent SQL readback: source=1 restored=2'
+echo 'Independent SQL readback: source=1 restored=1 after one new review'

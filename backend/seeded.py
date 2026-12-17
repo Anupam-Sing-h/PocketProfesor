@@ -13,6 +13,8 @@ from fastapi.responses import JSONResponse
 
 HOST = "127.0.0.1"
 LESSON = "10000000-0000-4000-8000-000000000001"
+DECK = "10000000-0000-4000-8000-000000000011"
+QUIZ = "10000000-0000-4000-8000-000000000012"
 CREATED = "2026-01-01T00:00:00Z"
 ROWS = {
     "contents": {
@@ -26,6 +28,7 @@ ROWS = {
     },
     "flashcards": {
         "id": 41,
+        "version_id": DECK,
         "content_id": LESSON,
         "front": "Horizontal axis?",
         "back": "X",
@@ -34,10 +37,11 @@ ROWS = {
     },
     "quizzes": {
         "id": 42,
+        "version_id": QUIZ,
         "content_id": LESSON,
         "question": "Vertical axis?",
         "options": ["A. X", "B. Y", "C. Both", "D. Neither"],
-        "correct_answer": "B",
+        "correct_answer": "B. Y",
         "explanation": "Y is vertical.",
         "order_index": 0,
     },
@@ -54,7 +58,7 @@ ROWS = {
         "content_id": LESSON,
         "flashcards_reviewed": 1,
         "quiz_score": 37.5,
-        "quiz_attempts": 1,
+        "quiz_attempts": 2,
     },
 }
 
@@ -63,12 +67,18 @@ class Seed(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlsplit(self.path)
         row = ROWS.get(url.path.removeprefix("/rest/v1/"))
+        query = parse_qs(url.query)
+        if url.path == "/rest/v1/study_versions":
+            kind = "quiz" if query.get("kind") == ["eq.quiz"] else "flashcards"
+            row = {"content_id": LESSON, "kind": kind, "id": QUIZ if kind == "quiz" else DECK, "active": "true"}
+        elif url.path == "/rest/v1/quiz_attempts":
+            row = {"version_id": QUIZ, "result": {"score": 0, "total": 1, "percentage": 0}}
         if not row:
             self.send_error(404)
             return
         matches = all(
             value == "eq." + str(row.get(key))
-            for key, values in parse_qs(url.query).items()
+            for key, values in query.items()
             if key not in {"select", "order", "limit"}
             for value in values
         )

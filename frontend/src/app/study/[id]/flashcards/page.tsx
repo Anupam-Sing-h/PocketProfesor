@@ -1,113 +1,61 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { BookOpen, ChevronLeft, ChevronRight, RotateCcw, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { PageLoading } from "@/components/ui/page-loading";
 import { FlipCard } from "@/components/flashcard/flip-card";
-import { toast } from "sonner";
-import { api } from "@/lib/api";
+import { useGeneration } from "@/hooks/use-generation";
+import { api, ApiError } from "@/lib/api";
 import { useSwipe } from "@/hooks/use-swipe";
 import type { Flashcard } from "@/types";
 
 export default function FlashcardsPage() {
-    const params = useParams();
-    const router = useRouter();
-    const contentId = params.id as string;
+    const contentId = useParams<{id: string}>().id;
+    return <Deck key={contentId} contentId={contentId} />;
+}
 
+function Deck({ contentId }: { contentId: string }) {
+    const router = useRouter();
+    const [loadFailed, setLoadFailed] = useState(false);
     const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
     const [isLoading, setIsLoading] = useState(true);
-    const [isGenerating, setIsGenerating] = useState(false);
-
     const [currentIndex, setCurrentIndex] = useState(0);
     const [isFlipped, setIsFlipped] = useState(false);
 
-    const fetchFlashcards = useCallback(async () => {
-        try {
-            setIsLoading(true);
-            const data = await api.getFlashcards(contentId);
-            if (data && data.flashcards) {
-                setFlashcards(data.flashcards);
-            } else {
-                setFlashcards([]);
-            }
-            setCurrentIndex(0);
-            setIsFlipped(false);
-        } catch {
-            setFlashcards([]);
-        } finally {
-            setIsLoading(false);
-        }
+    useEffect(() => {
+        let active = true;
+        api.getFlashcards(contentId).then(data => {
+            if (active) setFlashcards(data.flashcards);
+        }).catch(error => {
+            if (active && !(error instanceof ApiError && error.status === 404)) setLoadFailed(true);
+        }).finally(() => {
+            if (active) setIsLoading(false);
+        });
+        return () => { active = false; };
     }, [contentId]);
 
-    // Track unique card views
-    const [viewedCards, setViewedCards] = useState<Set<number>>(new Set([0]));
-
-    useEffect(() => {
-        if (contentId) {
-            fetchFlashcards();
-        }
-    }, [contentId, fetchFlashcards]);
-
-    useEffect(() => {
-        if (flashcards.length > 0 && !viewedCards.has(currentIndex)) {
-            setViewedCards(prev => new Set(prev).add(currentIndex));
-            // Fire and forget to backend
-            api.updateFlashcardProgress(contentId).catch(console.error);
-        }
-    }, [currentIndex, contentId, flashcards.length, viewedCards]);
-
-    const handleNext = useCallback(() => {
-        if (currentIndex < flashcards.length - 1) {
-            setIsFlipped(false);
-            setTimeout(() => setCurrentIndex(prev => prev + 1), 150); // slight delay for unflip
-        }
-    }, [currentIndex, flashcards.length]);
-
-    const handlePrev = useCallback(() => {
-        if (currentIndex > 0) {
-            setIsFlipped(false);
-            setTimeout(() => setCurrentIndex(prev => prev - 1), 150);
-        }
-    }, [currentIndex]);
-
-    const handleGenerate = async () => {
-        setIsGenerating(true);
-        toast.message("Generating flashcards...");
-        try {
-            const data = await api.generateFlashcards(contentId);
+    const { pending: isGenerating, run: handleGenerate } = useGeneration(
+        id => api.generateFlashcards(contentId, id),
+        data => {
             setFlashcards(data.flashcards);
             setCurrentIndex(0);
             setIsFlipped(false);
-            toast.success("Flashcards generated successfully!");
-        } catch (error) {
-            toast.error("Generation failed", { description: error instanceof Error ? error.message : "Unknown error" });
-        } finally {
-            setIsGenerating(false);
         }
-    };
+    );
 
-    useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            // Don't trigger if user is typing in an input
-            if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    function move(delta: number) {
+        setIsFlipped(false);
+        setCurrentIndex(index => Math.max(0, Math.min(index + delta, flashcards.length - 1)));
+    }
 
-            if (e.key === "ArrowRight") handleNext();
-            if (e.key === "ArrowLeft") handlePrev();
-            if (e.key === " " || e.key === "Spacebar") {
-                e.preventDefault();
-                setIsFlipped(prev => !prev);
-            }
-        };
+    const handleNext = () => move(1);
+    const handlePrev = () => move(-1);
+    const gestures = useSwipe(handleNext, handlePrev, flashcards);
 
-        window.addEventListener("keydown", handleKeyDown);
-        return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [handleNext, handlePrev]);
-
-    const { onTouchStart, onTouchMove, onTouchEnd } = useSwipe(handleNext, handlePrev);
-
+    if (loadFailed) return <p role="alert">Flashcards unavailable. <Button onClick={() => location.reload()}>Retry</Button></p>;
     if (isLoading) {
         return <PageLoading count={1} />;
     }
@@ -164,11 +112,15 @@ export default function FlashcardsPage() {
 
             <div
                 className="flex flex-col items-center justify-center pt-8 md:pt-12"
-                onTouchStart={onTouchStart}
-                onTouchMove={onTouchMove}
-                onTouchEnd={onTouchEnd}
+                {...gestures}
+                onKeyDown={event => {
+                    if (event.altKey || event.ctrlKey || event.metaKey) return;
+                    if (event.key === "ArrowRight") handleNext();
+                    if (event.key === "ArrowLeft") handlePrev();
+                }}
             >
                 <FlipCard
+                    key={flashcards[currentIndex].id}
                     flashcard={flashcards[currentIndex]}
                     isFlipped={isFlipped}
                     onFlip={() => setIsFlipped(!isFlipped)}

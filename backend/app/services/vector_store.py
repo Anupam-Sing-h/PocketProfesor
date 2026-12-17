@@ -1,5 +1,4 @@
 from app.database import supabase
-from app.errors import log_failure
 
 
 async def store_chunks(content_id: str, chunks: list[dict], embeddings: list[list[float]]) -> None:
@@ -28,17 +27,14 @@ async def search_similar_chunks(
     match_count: int = 5
 ) -> list[dict]:
     """Find the most similar chunks to a query embedding using the match_chunks RPC."""
-    try:
-        result = supabase.rpc("match_chunks", {
-            "query_embedding": query_embedding,
-            "match_count": match_count,
-            "filter_content_id": content_id
-        }).execute()
-        
-        return result.data
-    except Exception as exc:
-        log_failure("Searching similar chunks", exc)
-        return []
+    result = supabase.rpc("match_chunks", {
+        "query_embedding": query_embedding,
+        "match_count": match_count,
+        "filter_content_id": content_id
+    }).execute()
+    if not isinstance(result.data, list):
+        raise ValueError("Invalid vector search response")
+    return result.data
 
 async def delete_chunks(content_id: str) -> None:
     """Delete all chunks for a given content id."""

@@ -25,11 +25,20 @@ export function FlipCard({ flashcard, isFlipped, onFlip, className }: FlipCardPr
     return (
         <div
             className={cn("flip-card w-full h-[350px] md:h-[400px] cursor-pointer group", className)}
+            role="button"
+            tabIndex={0}
+            aria-pressed={isFlipped}
+            onKeyDown={event => {
+                if (event.key === " " || event.key === "Enter") {
+                    event.preventDefault();
+                    if (!event.repeat) onFlip();
+                }
+            }}
             onClick={onFlip}
         >
             <div className={cn("flip-card-inner relative w-full h-full", isFlipped && "flipped")}>
                 {/* Front */}
-                <Card className="flip-card-front absolute inset-0 w-full h-full glass flex flex-col items-center justify-center p-8 text-center transition-all group-hover:glow-border border-2">
+                <Card aria-hidden={isFlipped} className="flip-card-front absolute inset-0 w-full h-full glass flex flex-col items-center justify-center p-8 text-center transition-all group-hover:glow-border border-2">
                     <div className="absolute top-4 left-4">
                         <Badge variant="outline" className="text-xs uppercase bg-background/50">Question</Badge>
                     </div>
@@ -47,7 +56,7 @@ export function FlipCard({ flashcard, isFlipped, onFlip, className }: FlipCardPr
                 </Card>
 
                 {/* Back */}
-                <Card className="flip-card-back absolute inset-0 w-full h-full glass flex flex-col items-center justify-center p-8 text-center transition-all group-hover:glow-border border-2 border-primary/30">
+                <Card aria-hidden={!isFlipped} className="flip-card-back absolute inset-0 w-full h-full glass flex flex-col items-center justify-center p-8 text-center transition-all group-hover:glow-border border-2 border-primary/30">
                     <div className="absolute top-4 left-4">
                         <Badge variant="outline" className="text-xs uppercase bg-primary/10 text-primary border-primary/30">Answer</Badge>
                     </div>

@@ -197,7 +197,7 @@ def test_streaming_body_limit_without_length(path, headers, chunks):
     [
         ("/process-video", content, {"url": VIDEO_URL}),
         ("/process-video-with-transcript", content, transcript_payload("Study material")),
-        ("/generate-quiz", quiz, {"content_id": "synthetic"}),
+        ("/generate-quiz", quiz, {"content_id": "synthetic", "request_id": "11111111-1111-4111-b111-111111111111"}),
     ],
 )
 def test_unexpected_failure_is_sanitized(monkeypatch, caplog, path, router, payload):

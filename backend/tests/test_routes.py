@@ -1,6 +1,7 @@
 """Phase 1 regression tests: route surface, study progress, error leakage."""
 import collections
 from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
 
 import pytest
 
@@ -50,9 +51,8 @@ def test_study_progress_accepts_fractional_quiz_score(client, monkeypatch):
 
 
 def test_flashcard_reviewed_increments_existing_row(client, monkeypatch):
-    fake = FakeSupabase({"study_progress": [
-        {"content_id": "abc", "flashcards_reviewed": 4, "quiz_score": 0, "quiz_attempts": 0},
-    ]})
+    fake = Mock()
+    fake.rpc.return_value.execute.return_value = FakeResult(5)
     monkeypatch.setattr(study_progress, "supabase", fake)
     resp = client.post("/study-progress/abc/flashcard-reviewed")
     assert resp.status_code == 200
@@ -65,7 +65,7 @@ def test_flashcard_generation_error_does_not_leak_traceback(client, monkeypatch)
             raise RuntimeError("secret internal detail at C:\\path\\to\\file.py")
 
     monkeypatch.setattr(flashcards, "supabase", ExplodingSupabase())
-    resp = client.post("/generate-flashcards", json={"content_id": "abc"})
+    resp = client.post("/generate-flashcards", json={"content_id": "abc", "request_id": str(uuid4())})
     assert resp.status_code == 500
     body = resp.text
     assert "Traceback" not in body
@@ -95,26 +95,22 @@ def test_content_lookup_returns_the_requested_row(client, monkeypatch):
 def test_generated_flashcards_return_stored_ids(client, monkeypatch):
     lesson = "Plants use light energy to make sugars."
     front, back = "What powers photosynthesis?", "Light energy."
-    generate = AsyncMock(return_value={"flashcards": [{"front": front, "back": back}]})
+    generate = AsyncMock(return_value={"flashcards": [{"front": front, "back": back, "difficulty": "medium"}]})
     stored_card = {"id": 41, "front": front, "back": back, "difficulty": "medium", "order_index": 0}
     contents = FakeSupabase({"contents": [{"id": "requested", "raw_text": lesson, "status": "ready"}]})
     cards = Mock()
-    cards.insert.return_value.execute.return_value = FakeResult([stored_card])
+    version = str(uuid4())
+    cards.select.return_value.eq.return_value.order.return_value.execute.return_value = FakeResult([stored_card])
     db = Mock()
-    db.table.side_effect = {"contents": contents.table("contents"), "flashcards": cards}.__getitem__
+    db.rpc.return_value.execute.return_value = FakeResult(version)
+    db.table.side_effect = lambda name: cards if name == "flashcards" else contents.table(name)
     monkeypatch.setattr(flashcards, "supabase", db)
     monkeypatch.setattr(flashcards, "generate_structured_json", generate)
 
-    response = client.post("/generate-flashcards", json={"content_id": "requested"})
+    response = client.post("/generate-flashcards", json={"content_id": "requested", "request_id": str(uuid4())})
 
     assert response.status_code == 200
-    assert response.json() == {"flashcards": [stored_card], "content_id": "requested"}
+    assert response.json() == {"flashcards": [stored_card], "content_id": "requested", "version_id": version}
     generate.assert_awaited_once()
     assert lesson in generate.await_args.args[1]
-    cards.insert.assert_called_once_with([{
-        "content_id": "requested",
-        "front": front,
-        "back": back,
-        "difficulty": "medium",
-        "order_index": 0,
-    }])
+    assert db.rpc.call_args.args[1]["p_items"] == [{"front": front, "back": back, "difficulty": "medium"}]

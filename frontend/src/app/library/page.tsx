@@ -28,21 +28,32 @@ export default function LibraryPage() {
     const [contentToDelete, setContentToDelete] = useState<Content | null>(null);
     const [isDeleting, setIsDeleting] = useState(false);
 
+    const [unavailable, setUnavailable] = useState(false);
+    const [revision, setRevision] = useState(0);
     useEffect(() => {
-        fetchContents();
-    }, []);
-
-    // Poll if there are any contents currently processing
-    useEffect(() => {
-        const hasProcessing = contents.some(c => c.status === "processing");
-        if (!hasProcessing) return;
-
-        const interval = setInterval(() => {
-            fetchContents(false);
-        }, 5000);
-
-        return () => clearInterval(interval);
-    }, [contents]);
+        const controller = new AbortController();
+        let timer: ReturnType<typeof setTimeout>;
+        async function refresh() {
+            try {
+                const response = await api.getContents(controller.signal);
+                if (controller.signal.aborted) return;
+                setUnavailable(false);
+                setContents(response.contents);
+                if (!response.contents.some(c => c.status === "processing")) return;
+            } catch {
+                if (controller.signal.aborted) return;
+                setUnavailable(true);
+            } finally {
+                if (!controller.signal.aborted) setIsLoading(false);
+            }
+            timer = setTimeout(refresh, 5000);
+        }
+        void refresh();
+        return () => {
+            controller.abort();
+            clearTimeout(timer);
+        };
+    }, [revision]);
 
     useEffect(() => {
         const timer = setTimeout(() => {
@@ -51,27 +62,14 @@ export default function LibraryPage() {
         return () => clearTimeout(timer);
     }, [searchQuery]);
 
-    const fetchContents = async (showLoading = true) => {
-        if (showLoading) setIsLoading(true);
-        try {
-            const response = await api.getContents();
-            setContents(response.contents);
-        } catch (error) {
-            if (showLoading) {
-                toast.error("Failed to fetch library", { description: error instanceof Error ? error.message : "Unknown error" });
-            }
-        } finally {
-            if (showLoading) setIsLoading(false);
-        }
-    };
-
     const handleDelete = async () => {
         if (!contentToDelete) return;
 
         setIsDeleting(true);
         try {
             await api.deleteContent(contentToDelete.id);
-            setContents(contents.filter(c => c.id !== contentToDelete.id));
+            setContents(previous => previous.filter(c => c.id !== contentToDelete.id));
+            setRevision(value => value + 1);
             toast.success("Content deleted successfully");
         } catch (error) {
             toast.error("Failed to delete content", { description: error instanceof Error ? error.message : "Unknown error" });
@@ -122,7 +120,8 @@ export default function LibraryPage() {
                 </div>
             </div>
 
-            {isLoading ? (
+            {unavailable && <p role="status">Library updates unavailable. Retrying...</p>}
+            {isLoading || (unavailable && contents.length === 0) ? (
                 <PageLoading count={6} />
             ) : contents.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-24 text-center border-2 border-dashed rounded-xl glass mt-8">

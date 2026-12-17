@@ -7,7 +7,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter }
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -24,10 +23,7 @@ export default function HomePage() {
   const [isProcessingPdf, setIsProcessingPdf] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [progress, setProgress] = useState(0);
-  const [progressText, setProgressText] = useState("");
-
-  const [recentUploads, setRecentUploads] = useState<Content[]>([]);
+  const [recentUploads, setRecentUploads] = useState<Content[] | null>(null);
   const [isLoadingUploads, setIsLoadingUploads] = useState(true);
 
   useEffect(() => {
@@ -35,13 +31,14 @@ export default function HomePage() {
   }, []);
 
   const fetchRecentUploads = async () => {
+    setIsLoadingUploads(true);
     try {
       const response = await api.getContents();
       // Assuming API returns all contents in ascending/descending order
       // Just slice the first 3
       setRecentUploads(response.contents.slice(0, 3));
-    } catch (error) {
-      console.error("Failed to fetch uploads:", error);
+    } catch {
+      setRecentUploads(null);
     } finally {
       setIsLoadingUploads(false);
     }
@@ -58,38 +55,18 @@ export default function HomePage() {
     setIsYoutubeValid(regex.test(url));
   };
 
-  const simulateProgress = () => {
-    setProgress(0);
-    setProgressText("Extracting content...");
-
-    setTimeout(() => { setProgress(33); setProgressText("Generating embeddings..."); }, 1500);
-    setTimeout(() => { setProgress(66); setProgressText("Storing in database..."); }, 3000);
-    setTimeout(() => { setProgress(90); setProgressText("Almost ready..."); }, 4500);
-  };
-
   const handleProcessYoutube = async () => {
     if (!isYoutubeValid) return;
 
     setIsProcessingYoutube(true);
-    simulateProgress();
 
     try {
       const result = await api.processVideo(youtubeUrl);
-      setProgress(100);
-      setProgressText("Ready!");
-      toast.success("Content processed successfully!");
 
-      sessionStorage.setItem(`content_init_${result.content_id}`, JSON.stringify({
-        title: result.title,
-        status: result.status,
-        type: 'youtube'
-      }));
-
-      setTimeout(() => router.push(`/study/${result.content_id}`), 500);
+      router.push(`/study/${result.content_id}`);
     } catch (error) {
-      toast.error("Failed to process video", { description: error instanceof Error ? error.message : "Unknown error" });
+      toast.error("Could not confirm video processing", { description: error instanceof Error ? error.message : "Unknown error" });
       setIsProcessingYoutube(false);
-      setProgress(0);
     }
   };
 
@@ -128,25 +105,14 @@ export default function HomePage() {
     if (!pdfFile) return;
 
     setIsProcessingPdf(true);
-    simulateProgress();
 
     try {
       const result = await api.processPdf(pdfFile);
-      setProgress(100);
-      setProgressText("Ready!");
-      toast.success("Content processed successfully!");
 
-      sessionStorage.setItem(`content_init_${result.content_id}`, JSON.stringify({
-        title: result.title,
-        status: result.status,
-        type: 'pdf'
-      }));
-
-      setTimeout(() => router.push(`/study/${result.content_id}`), 500);
+      router.push(`/study/${result.content_id}`);
     } catch (error) {
-      toast.error("Failed to process PDF", { description: error instanceof Error ? error.message : "Unknown error" });
+      toast.error("Could not confirm PDF processing", { description: error instanceof Error ? error.message : "Unknown error" });
       setIsProcessingPdf(false);
-      setProgress(0);
     }
   };
 
@@ -209,22 +175,14 @@ export default function HomePage() {
               {isProcessingYoutube ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Processing...
+                  Sending request...
                 </>
               ) : (
                 "Process Video"
               )}
             </Button>
 
-            {isProcessingYoutube && (
-              <div className="space-y-2 fade-in">
-                <div className="flex justify-between text-xs text-muted-foreground font-medium">
-                  <span>{progressText}</span>
-                  <span>{progress}%</span>
-                </div>
-                <Progress value={progress} className="h-2" />
-              </div>
-            )}
+            {isProcessingYoutube && <p role="status">Waiting for the server to confirm receipt.</p>}
           </CardFooter>
         </Card>
 
@@ -280,22 +238,14 @@ export default function HomePage() {
               {isProcessingPdf ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Processing...
+                  Sending request...
                 </>
               ) : (
                 "Upload & Process"
               )}
             </Button>
 
-            {isProcessingPdf && (
-              <div className="space-y-2 fade-in">
-                <div className="flex justify-between text-xs text-muted-foreground font-medium">
-                  <span>{progressText}</span>
-                  <span>{progress}%</span>
-                </div>
-                <Progress value={progress} className="h-2" />
-              </div>
-            )}
+            {isProcessingPdf && <p role="status">Waiting for the server to confirm receipt.</p>}
           </CardFooter>
         </Card>
       </section>
@@ -315,6 +265,8 @@ export default function HomePage() {
               <Skeleton key={i} className="h-[90px] w-full rounded-xl" />
             ))}
           </div>
+        ) : recentUploads === null ? (
+          <p role="status">Recent uploads unavailable. <Button variant="outline" onClick={fetchRecentUploads}>Retry</Button></p>
         ) : recentUploads.length > 0 ? (
           <div className="grid gap-4 md:grid-cols-3">
             {recentUploads.map((content) => (
