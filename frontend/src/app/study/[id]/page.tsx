@@ -62,6 +62,12 @@ function Dashboard({ contentId }: { contentId: string }) {
         () => router.push(`/study/${contentId}/quiz`)
     );
 
+    if (status === "missing") return (
+        <div className="space-y-4">
+            <p role="alert">Document not found.</p>
+            <Button onClick={() => router.push("/library")}>Return to Library</Button>
+        </div>
+    );
     if (status === "unavailable") return <p role="status">Status temporarily unavailable. Retrying...</p>;
     if (status === "paused") return <p role="status">Status checks paused. <Button onClick={() => location.reload()}>Check again</Button></p>;
     if (!content) return <PageLoading count={3} />;

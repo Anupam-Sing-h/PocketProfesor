@@ -1,6 +1,24 @@
 import { expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 
+it("stops polling when the document is missing", async () => {
+    const { pollContent } = await import("@/hooks/use-content-status");
+    vi.useFakeTimers();
+    const publish = vi.fn();
+    const send = vi.fn(() => Promise.resolve(Response.json({}, {status: 404})));
+    vi.stubGlobal("fetch", send);
+    const stop = pollContent("missing", publish);
+    try {
+        await vi.advanceTimersByTimeAsync(6500);
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(publish).toHaveBeenCalledWith("missing");
+    } finally {
+        stop();
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+    }
+});
+
 it("submits the last selection on the same version and request after a lost response", async () => {
     const send = vi.fn().mockRejectedValueOnce(new TypeError("offline"))
         .mockResolvedValueOnce(Response.json({score: 1}));

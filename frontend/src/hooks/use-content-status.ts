@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import type { Content } from "@/types";
 
-type Status = Content["status"] | "unavailable" | "paused";
+type Status = Content["status"] | "missing" | "unavailable" | "paused";
 
 export function pollContent(contentId: string, publish: (status: Status, content?: Content) => void) {
     const controller = new AbortController();
@@ -27,8 +27,13 @@ export function pollContent(contentId: string, publish: (status: Status, content
                 stop();
                 return;
             }
-        } catch {
+        } catch (error) {
             if (controller.signal.aborted) return;
+            if (error instanceof ApiError && error.status === 404) {
+                stop();
+                publish("missing");
+                return;
+            }
             publish("unavailable");
         }
         timer = setTimeout(check, 3000);
