@@ -1,0 +1,85 @@
+const tokenKey = "pocketprofessor.accessToken";
+const sessionEvent = "pocketprofessor:session";
+
+export const signInRequired = "Please sign in to continue.";
+
+export function accessTokenExpiresAt(token: string): number {
+    try {
+        const payload = token.split(".")[1];
+        const { exp } = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
+        return Number.isSafeInteger(exp) ? exp * 1000 : 0;
+    } catch {
+        return 0;
+    }
+}
+
+function storedToken() {
+    return typeof window === "undefined" ? null : window.sessionStorage.getItem(tokenKey);
+}
+
+export function getAccessToken() {
+    const token = storedToken();
+    return token && accessTokenExpiresAt(token) > Date.now() ? token : null;
+}
+
+export function subscribeToSession(listener: () => void) {
+    window.addEventListener(sessionEvent, listener);
+    return () => window.removeEventListener(sessionEvent, listener);
+}
+
+export function clearSession(expectedToken: string) {
+    if (storedToken() !== expectedToken) return;
+    window.sessionStorage.removeItem(tokenKey);
+    window.dispatchEvent(new Event(sessionEvent));
+}
+
+export function clearExpiredSession() {
+    const token = storedToken();
+    if (token && !getAccessToken()) clearSession(token);
+}
+
+export async function signIn(email: string, password: string) {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (!url || !key) throw new Error("Sign-in is unavailable.");
+    const response = await fetch(new URL("/auth/v1/token?grant_type=password", url), {
+        method: "POST",
+        headers: { apikey: key, "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+        cache: "no-store",
+        credentials: "omit",
+        redirect: "error",
+    });
+    if (!response.ok) {
+        if (response.status === 429) throw new Error("Too many sign-in attempts. Please try again later.");
+        if (response.status === 400 || response.status === 401) throw new Error("Check your email and password.");
+        throw new Error("Sign-in is unavailable.");
+    }
+    const { access_token: token } = await response.json();
+    if (typeof token !== "string" || accessTokenExpiresAt(token) <= Date.now()) {
+        throw new Error("Sign-in is unavailable.");
+    }
+    window.sessionStorage.setItem(tokenKey, token);
+    window.dispatchEvent(new Event(sessionEvent));
+}
+
+export function signOut() {
+    const token = getAccessToken();
+    if (token) {
+        clearSession(token);
+        const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+        const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+        if (url && key) {
+            void fetch(new URL("/auth/v1/logout?scope=local", url), {
+                method: "POST",
+                headers: { apikey: key, Authorization: `Bearer ${token}` },
+                credentials: "omit",
+                redirect: "error",
+                keepalive: true,
+            }).catch(() => undefined);
+        }
+    } else {
+        clearExpiredSession();
+    }
+    window.location.replace("/");
+}

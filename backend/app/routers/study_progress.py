@@ -1,9 +1,10 @@
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from app.database import supabase
+from app.database import AccountRoute, supabase
+from app.errors import PublicError
 
-router = APIRouter()
+router = APIRouter(route_class=AccountRoute)
 
 class StudyProgressResponse(BaseModel):
     content_id: str
@@ -42,4 +43,6 @@ async def get_study_progress(content_id: str):
 @router.post("/study-progress/{content_id}/flashcard-reviewed", response_model=FlashcardReviewedResponse)
 async def update_flashcard_progress(content_id: str):
     count = supabase.rpc("review_flashcard", {"p_content_id": content_id}).execute().data
+    if count is None:
+        raise PublicError(404, "Content not found.")
     return {"status": "success", "flashcards_reviewed": count}

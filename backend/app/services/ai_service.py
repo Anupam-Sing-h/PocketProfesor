@@ -9,16 +9,22 @@ from google.genai import errors as genai_errors
 from google.genai import types
 
 from app.config import settings
+from app.usage import PROVIDER_TIMEOUT_MS, provider_attempt, token_estimate
 
 logger = logging.getLogger(__name__)
 
 # Initialize the new SDK client
-client = genai.Client(api_key=settings.gemini_api_key) if settings.gemini_api_key else None
+client = genai.Client(
+    api_key=settings.gemini_api_key, http_options=types.HttpOptions(timeout=PROVIDER_TIMEOUT_MS)
+) if settings.gemini_api_key else None
 
 # Rate limits and server-side failures are worth retrying; other 4xx errors
 # (bad request, auth, unknown model) will fail the same way every time.
 RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 MAX_RETRY_DELAY_S = 60.0
+STRUCTURED_OUTPUT_TOKENS = 8_192
+CHAT_OUTPUT_TOKENS = 2_048
+TRANSLATION_OUTPUT_TOKENS = 16_384
 
 
 def _error_details(exc: Exception) -> list[dict]:
@@ -63,11 +69,24 @@ def _retry_delay(exc: Exception, attempt: int) -> float:
     return float(2 ** (attempt - 1))  # 1s, 2s, 4s...
 
 
+def _generate_attempt(*, model: str, contents: str, config: types.GenerateContentConfig):
+    estimated = token_estimate(
+        config.system_instruction or "", contents, output_tokens=config.max_output_tokens
+    )
+    with provider_attempt(estimated) as record:
+        response = client.models.generate_content(model=model, contents=contents, config=config)
+        record(getattr(getattr(response, "usage_metadata", None), "total_token_count", None))
+    if any(candidate.finish_reason == types.FinishReason.MAX_TOKENS
+           for candidate in getattr(response, "candidates", None) or []):
+        raise RuntimeError("Model response incomplete")
+    return response
+
+
 async def _generate_content(*, max_retries: int = 3, **kwargs):
     """client.models.generate_content with retries for transient failures only."""
     for attempt in range(1, max_retries + 1):
         try:
-            return client.models.generate_content(**kwargs)
+            return _generate_attempt(**kwargs)
         except Exception as exc:
             if not _is_retryable(exc) or attempt == max_retries:
                 raise
@@ -103,13 +122,14 @@ async def generate_structured_json(
     """Generate structured JSON output from Gemini, retrying only transient failures."""
     for attempt in range(1, max_retries + 1):
         try:
-            response = client.models.generate_content(
+            response = _generate_attempt(
                 model=settings.llm_model,
                 contents=user_prompt,
                 config=types.GenerateContentConfig(
                     system_instruction=system_prompt,
                     temperature=temperature,
-                    response_mime_type="application/json"  # Force JSON output
+                    response_mime_type="application/json",
+                    max_output_tokens=STRUCTURED_OUTPUT_TOKENS,
                 )
             )
         except Exception as exc:
@@ -139,22 +159,36 @@ async def generate_stream(
     temperature: float = 0.7
 ):
     """Stream text generation from Gemini. Yields text chunks."""
-    response = client.models.generate_content_stream(
-        model=settings.llm_model,
-        contents=user_prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=system_prompt,
-            temperature=temperature
+    estimated = token_estimate(system_prompt, user_prompt, output_tokens=CHAT_OUTPUT_TOKENS)
+    with provider_attempt(estimated) as record:
+        response = client.models.generate_content_stream(
+            model=settings.llm_model,
+            contents=user_prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=system_prompt,
+                temperature=temperature,
+                max_output_tokens=CHAT_OUTPUT_TOKENS,
+            )
         )
-    )
-    finish_reason = None
-    for chunk in response:
-        if chunk.candidates:
-            finish_reason = chunk.candidates[0].finish_reason
-        if chunk.text:
-            yield chunk.text
-    if finish_reason != types.FinishReason.STOP:
-        raise RuntimeError("Model response incomplete")
+        finish_reason = None
+        total_tokens = None
+        try:
+            for chunk in response:
+                if chunk.candidates and chunk.candidates[0].finish_reason is not None:
+                    finish_reason = chunk.candidates[0].finish_reason
+                reported = getattr(getattr(chunk, "usage_metadata", None), "total_token_count", None)
+                if reported is not None:
+                    total_tokens = reported
+                if chunk.text:
+                    yield chunk.text
+        finally:
+            close = getattr(response, "close", None)
+            if close is not None:
+                close()
+        if finish_reason is not None:
+            record(total_tokens)
+        if finish_reason != types.FinishReason.STOP:
+            raise RuntimeError("Model response incomplete")
 
 # The free tier allows very few requests per day (20 for gemini-2.5-flash), so
 # batches are large: a 25k-char transcript takes 2 calls instead of 7. 15k chars
@@ -197,7 +231,7 @@ async def translate_text(text: str, source_lang: str = "Hindi", target_lang: str
         response = await _generate_content(
             model=settings.llm_model,
             contents=prompt,
-            config=types.GenerateContentConfig(temperature=0.1),
+            config=types.GenerateContentConfig(temperature=0.1, max_output_tokens=TRANSLATION_OUTPUT_TOKENS),
             max_retries=4,
         )
         if not response.text:

@@ -1,8 +1,9 @@
-import { backendFetch, jsonResponse, PDF_MAX_BYTES, proxyError, readBody, RequestError } from "@/lib/api-proxy";
+import { backendFetch, jsonResponse, PDF_MAX_BYTES, proxyError, readBody, RequestError, verifyUploadSession } from "@/lib/api-proxy";
 
 export async function POST(request: Request) {
     const fallback = "Failed to process PDF";
     try {
+        await verifyUploadSession(request);
         const body = await readBody(request, PDF_MAX_BYTES + 64 * 1024);
         const contentType = request.headers.get("content-type") ?? "";
         const formData = await new Response(body, { headers: { "Content-Type": contentType } })
@@ -14,7 +15,7 @@ export async function POST(request: Request) {
             throw new RequestError("PDF files must be 20 MiB or smaller.", 413, "pdf_too_large");
         }
 
-        const response = await backendFetch("/process-pdf", {
+        const response = await backendFetch(request, "/process-pdf", {
             method: "POST",
             headers: { "Content-Type": contentType },
             body,

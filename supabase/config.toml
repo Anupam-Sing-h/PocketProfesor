@@ -1,4 +1,4 @@
-project_id = "pocketprofessor-phase0-840a609"
+project_id = "pocketprofessor-accounts-local"
 
 [db]
 port = 57432
@@ -7,3 +7,7 @@ major_version = 17
 
 [db.seed]
 enabled = false
+
+[auth]
+enable_signup = false
+enable_anonymous_sign_ins = false

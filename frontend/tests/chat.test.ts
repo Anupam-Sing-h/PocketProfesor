@@ -1,5 +1,10 @@
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { api } from "../src/lib/api";
+import { installFixtureSession } from "./session-fixture";
+
+beforeEach(() => {
+    installFixtureSession();
+});
 
 async function read(events: string) {
     vi.stubGlobal("fetch", async () => new Response(events));

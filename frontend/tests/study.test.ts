@@ -1,5 +1,10 @@
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
+import { installFixtureSession } from "./session-fixture";
+
+beforeEach(() => {
+    installFixtureSession();
+});
 
 it("stops polling when the document is missing", async () => {
     const { pollContent } = await import("@/hooks/use-content-status");

@@ -2,7 +2,9 @@
 
 from io import BytesIO
 from pathlib import Path
+import os
 import re
+import sys
 import subprocess
 import tarfile
 
@@ -11,13 +13,13 @@ root = here.parents[1]
 docker = ["docker", "--context", "desktop-linux"]
 
 
-def archive(files: dict[str, Path]) -> bytes:
+def archive(files: dict[str, Path | bytes]) -> bytes:
     buf = BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as tar:
         for name, path in files.items():
-            if path.is_symlink() or not path.resolve().is_relative_to(root):
+            if isinstance(path, Path) and (path.is_symlink() or not path.resolve().is_relative_to(root)):
                 raise ValueError(f"Unexpected file: {name}")
-            data = path.read_bytes().replace(b"\r\n", b"\n")
+            data = (path if isinstance(path, bytes) else path.read_bytes()).replace(b"\r\n", b"\n")
             info = tarfile.TarInfo(name)
             info.size = len(data)
             tar.addfile(info, BytesIO(data))
@@ -29,7 +31,7 @@ build = archive({
     "pyproject.toml": root / "backend/pyproject.toml",
     "uv.lock": root / "backend/uv.lock",
 })
-image = subprocess.run(
+image = os.environ.get("REHEARSAL_IMAGE") or subprocess.run(
     [*docker, "build", "--platform=linux/amd64", "--quiet", "-"],
     input=build, stdout=subprocess.PIPE, check=True,
 ).stdout.decode().strip()
@@ -37,18 +39,33 @@ if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
     raise RuntimeError("Docker did not return a local image ID")
 print("Local rehearsal image", image, flush=True)
 
-files = {name: here / name for name in (
-    "api_check.py", "study_check.py", "rehearse.sh", "fixture.sql", "check.sql", "fingerprint.sql", "expected.txt",
-)}
-for name in ("config.toml", "migrations/20261216140828_local_legacy_baseline.sql", "catalog.sql"):
-    files["supabase/" + name] = here.parent / name
-for migration in (here.parent / "migrations").glob("20261217*.sql"):
-    files[migration.name] = migration
-tracked = subprocess.check_output(
-    ["git", "ls-files", "-z", "--", "backend/app/*.py"], cwd=root
-).decode().split("\0")
-for path in filter(None, tracked):
-    files[path.removeprefix("backend/")] = root / path
+if sys.argv[1:] == ["--legacy"]:
+    files = {name: here / name for name in (
+        "api_check.py", "study_check.py", "rehearse.sh", "fixture.sql", "check.sql", "fingerprint.sql", "expected.txt",
+    )}
+    files["supabase/catalog.sql"] = here.parent / "catalog.sql"
+    for migration in (here.parent / "legacy").glob("*.sql"):
+        prefix = "supabase/migrations/" if "baseline" in migration.name else ""
+        files[prefix + migration.name] = migration
+    historical = "5eb4c49cb870464eae24460b6bc9aa14b54a152b"
+    source = subprocess.check_output(["git", "archive", historical, "backend/app"], cwd=root)
+    with tarfile.open(fileobj=BytesIO(source)) as tar:
+        for entry in tar:
+            if entry.isfile() and entry.name.endswith(".py"):
+                files[entry.name.removeprefix("backend/")] = tar.extractfile(entry).read()
+elif len(sys.argv) == 1:
+    files = {
+        "rehearse.sh": here / "accounts.sh", "accounts.py": here / "accounts.py",
+        "isolation.py": here / "isolation.py", "api_check.py": here / "api_check.py",
+        "storage.sql": here / "storage.sql",
+    }
+    for migration in (here.parent / "migrations").glob("*.sql"):
+        files["supabase/migrations/" + migration.name] = migration
+    for module in (root / "backend/app").rglob("*.py"):
+        files[module.relative_to(root / "backend").as_posix()] = module
+else:
+    raise SystemExit("Usage: run.py [--legacy]")
+files["supabase/config.toml"] = here.parent / "config.toml"
 
 subprocess.run(
     [*docker, "run", "--rm", "-i", "--network=none", "--cap-drop=ALL", "--label=pp0.rehearsal=local",

@@ -3,7 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, File, UploadFile
 
-from app.database import supabase
+from app.database import AccountRoute, supabase
 from app.errors import PublicError, log_failure
 from app.limits import PDF_MAX_BYTES, check_transcript_size
 from app.models.schemas import (
@@ -22,7 +22,7 @@ from app.services import (
 )
 from app.services.ai_service import translate_text
 
-router = APIRouter()
+router = APIRouter(route_class=AccountRoute)
 
 
 def mark_processing_failed(content_id: str, exc: Exception) -> None:

@@ -6,7 +6,7 @@ import socket
 import subprocess
 import sys
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from http.client import HTTPConnection
 from pathlib import Path
 
@@ -15,10 +15,10 @@ HOST = "127.0.0.1"
 LESSON = "10000000-0000-4000-8000-000000000001"
 
 
-def get(port, path):
+def get(port, path, headers=None):
     connection = HTTPConnection(HOST, port, timeout=10)
     try:
-        connection.request("GET", path)
+        connection.request("GET", path, headers=headers or {})
         response = connection.getresponse()
         if response.status != 200:
             raise RuntimeError(f"{path} returned HTTP {response.status}")
@@ -62,6 +62,12 @@ def main():
         server("backend", [sys.executable, "seeded.py"], 8000, "/ready"),
         server("frontend", next_start, 3000, f"/study/{LESSON}"),
     ):
+        with closing(HTTPConnection(HOST, 8000, timeout=10)) as connection:
+            connection.request("POST", "/auth/v1/token?grant_type=password",
+                               json.dumps({"email": "axes@example.invalid", "password": "sample"}),
+                               {"Content-Type": "application/json"})
+            token = json.loads(connection.getresponse().read())["access_token"]
+        headers = {"Authorization": "Bearer " + token}
         for route, key, expected in [
             ("contents", "title", "Axes"),
             ("flashcards", "flashcards", 41),
@@ -69,7 +75,7 @@ def main():
             ("chat/history", "messages", "50000000-0000-4000-8000-000000000001"),
             ("study-progress", "quiz_score", 37.5),
         ]:
-            value = json.loads(get(3000, f"/api/{route}/{LESSON}"))[key]
+            value = json.loads(get(3000, f"/api/{route}/{LESSON}", headers))[key]
             if isinstance(value, list):
                 value = value[0]["id"]
             if value != expected:

@@ -1,11 +1,12 @@
 import json
 
 from app.database import supabase
-from app.errors import log_failure
+from app.errors import PublicError, log_failure
 from app.prompts.chat_prompt import CHAT_SYSTEM_PROMPT, CHAT_USER_PROMPT
 from app.services.ai_service import generate_stream
 from app.services.embedding_service import generate_query_embedding
 from app.services.vector_store import search_similar_chunks
+from app.usage import confirm_chat_saved
 
 
 async def retrieve_context(
@@ -110,10 +111,14 @@ async def rag_chat_stream(content_id: str, message: str, session_id: str, reques
             ]).execute()
             if len(written.data) != 2:
                 raise ValueError("Incomplete write")
+    except PublicError as exc:
+        yield json.dumps({"type": "error", "code": exc.code or stage, "message": exc.detail})
+        return
     except Exception as exc:
         log_failure(f"Chat {stage}", exc)
         yield json.dumps({"type": "error", "code": stage, "message": FAILURES[stage]})
         return
 
+    confirm_chat_saved()
     yield json.dumps({"type": "sources", "sources": sources})
     yield json.dumps({"type": "done"})

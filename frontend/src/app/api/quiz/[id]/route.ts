@@ -1,6 +1,6 @@
 import { proxyJson } from "@/lib/api-proxy";
 
-export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
     const { id } = await params;
-    return proxyJson(`/quiz/${encodeURIComponent(id)}`, "Failed to fetch quiz", { cache: "no-store" });
+    return proxyJson(request, `/quiz/${encodeURIComponent(id)}`, "Failed to fetch quiz");
 }

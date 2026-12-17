@@ -1,9 +1,10 @@
-from fastapi import FastAPI
+from fastapi import APIRouter, Depends, FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse
 
+from app.access import protect
 from app.config import settings
 from app.database import database_ready
 from app.errors import handle_http_error, handle_validation_error
@@ -18,16 +19,19 @@ app.add_middleware(RequestBoundary)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.frontend_url],
-    allow_credentials=True,
+    expose_headers=["Retry-After", "X-Usage-Warning", "X-Usage-Reset"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-app.include_router(content.router, tags=["Content"])
-app.include_router(flashcards.router, tags=["Flashcards"])
-app.include_router(quiz.router, tags=["Quiz"])
-app.include_router(chat.router, tags=["Chat"])
-app.include_router(study_progress.router, tags=["Study Progress"])
+private = APIRouter(dependencies=[Depends(protect)])
+private.include_router(content.router, tags=["Content"])
+private.include_router(flashcards.router, tags=["Flashcards"])
+private.include_router(quiz.router, tags=["Quiz"])
+private.include_router(chat.router, tags=["Chat"])
+private.include_router(study_progress.router, tags=["Study Progress"])
+
+app.include_router(private)
 
 @app.get("/health")
 async def health_check():

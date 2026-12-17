@@ -1,16 +1,15 @@
 import json
-from uuid import UUID, uuid4
 
 from fastapi import APIRouter
 from sse_starlette.sse import EventSourceResponse
 
-from app.database import supabase
+from app.database import AccountRoute, supabase
 from app.errors import CHAT_ERROR, PublicError, log_failure
 from app.limits import CHAT_MAX_CHARS
 from app.models.schemas import ChatRequest
 from app.services.rag_service import rag_chat_stream
 
-router = APIRouter()
+router = APIRouter(route_class=AccountRoute)
 
 @router.post("/chat")
 async def chat(request: ChatRequest):
@@ -18,10 +17,7 @@ async def chat(request: ChatRequest):
     if len(request.message) > CHAT_MAX_CHARS:
         raise PublicError(413, "Chat message exceeds 4,000 characters.", code="chat_too_long")
 
-    try:
-        request_id = str(UUID(request.request_id)) if request.request_id is not None else str(uuid4())
-    except ValueError:
-        raise PublicError(422, "Invalid chat request ID.") from None
+    request_id = str(request.request_id)
 
     async def events():
         try:

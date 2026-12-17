@@ -148,7 +148,7 @@ class QuizEvaluationResponse(QuizSummary):
 # ─── Chat ───
 
 class ChatRequest(BaseModel):
-    request_id: str | None = None
+    request_id: UUID
     content_id: str
     message: str
     session_id: str

@@ -1,7 +1,5 @@
 import asyncio
-import http.cookiejar
 import logging
-import os
 import re
 
 import httpx
@@ -40,61 +38,7 @@ def _fetch_transcript_sync(video_id: str):
     
     Returns: (transcript_data, language_code) tuple.
     """
-    # Securely load cookies from environment variable
-    cookies_str = os.environ.get("YOUTUBE_COOKIES")
     session = requests.Session()
-    
-    if cookies_str:
-        try:
-            # Manually parse Netscape/Mozilla cookie format for higher robustness
-            jar = http.cookiejar.CookieJar()
-            
-            # Clean up: remove surrounding quotes if any, and handle literal '\n'
-            clean_cookies = cookies_str.strip().strip('"').strip("'")
-            clean_cookies = clean_cookies.replace('\\n', '\n')
-            
-            count = 0
-            for line in clean_cookies.splitlines():
-                line = line.strip()
-                # Skip comments and empty lines
-                if not line or line.startswith('#'):
-                    continue
-                
-                # Netscape format is ideally tab-separated, but Render/Vercel
-                # might convert tabs to spaces. We split on any whitespace up to 6 times.
-                parts = line.split(None, 6)
-                if len(parts) >= 7:
-                    domain, _flag, path, secure, expiration, name, value = parts[:7]
-                    
-                    try:
-                        expires = int(expiration) if expiration.isdigit() else None
-                        cookie = http.cookiejar.Cookie(
-                            version=0, name=name, value=value,
-                            port=None, port_specified=False,
-                            domain=domain, domain_specified=True, 
-                            domain_initial_dot=domain.startswith('.'),
-                            path=path, path_specified=True,
-                            secure=secure.upper() == 'TRUE',
-                            expires=expires,
-                            discard=False, comment=None, comment_url=None, 
-                            rest={}, rfc2109=False
-                        )
-                        jar.set_cookie(cookie)
-                        count += 1
-                    except (ValueError, OverflowError) as exc:
-                        log_failure("Parsing YouTube cookie", exc)
-                        continue
-            
-            if count > 0:
-                session.cookies = jar
-                logger.info(f"Successfully loaded {count} YouTube cookies into request session.")
-            else:
-                logger.warning("No valid cookies found in YOUTUBE_COOKIES string.")
-                
-        except (ValueError, TypeError) as exc:
-            log_failure("Parsing YouTube cookies", exc)
-
-
     try:
         # Standardize headers
         session.headers.update({
@@ -102,7 +46,6 @@ def _fetch_transcript_sync(video_id: str):
             "Accept-Language": "en-US,en;q=0.9",
         })
 
-        # Initialize API with our pre-authenticated session
         api = YouTubeTranscriptApi(http_client=session)
         transcript_list_obj = api.list(video_id)
 
@@ -168,6 +111,9 @@ async def get_transcript(url: str) -> dict:
         raise PublicError(400, "No transcript available for this video.") from None
     except VideoUnavailable:
         raise PublicError(404, "Video not found.") from None
+
+    if any(segment.start + segment.duration > 7200 for segment in transcript_list):
+        raise PublicError(413, "Videos must be at most two hours long.")
 
     parts = []
     character_count = 0

@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.database import supabase
+from app.database import AccountRoute, supabase
 from app.errors import PublicError
 from app.models.schemas import (
     GenerateRequest,
@@ -12,7 +12,7 @@ from app.prompts.quiz_prompt import QUIZ_SYSTEM_PROMPT, QUIZ_USER_PROMPT
 from app.services.ai_service import generate_structured_json
 from app.services.study_sets import activate, find_version, source_text
 
-router = APIRouter()
+router = APIRouter(route_class=AccountRoute)
 
 
 def read_quiz(content_id: str, version: str | None):

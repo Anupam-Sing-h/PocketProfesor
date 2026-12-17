@@ -4,6 +4,7 @@ import "@fontsource-variable/geist-mono";
 import "./globals.css";
 
 import { ThemeProvider } from "@/components/providers/theme-provider";
+import { SessionGate } from "@/components/providers/session-gate";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppSidebar } from "@/components/layout/app-sidebar";
@@ -26,16 +27,18 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body className="antialiased">
         <ThemeProvider>
-          <TooltipProvider>
-            <SidebarProvider>
-              <AppSidebar />
-              <main className="flex-1 flex flex-col min-h-svh">
-                <Header />
-                <div className="flex-1 p-6 page-enter">{children}</div>
-              </main>
-            </SidebarProvider>
-          </TooltipProvider>
-          <Toaster richColors position="bottom-right" />
+          <SessionGate>
+            <TooltipProvider>
+              <SidebarProvider>
+                <AppSidebar />
+                <main className="flex-1 flex flex-col min-h-svh">
+                  <Header />
+                  <div className="flex-1 p-6 page-enter">{children}</div>
+                </main>
+              </SidebarProvider>
+            </TooltipProvider>
+            <Toaster richColors position="bottom-right" />
+          </SessionGate>
         </ThemeProvider>
       </body>
     </html>

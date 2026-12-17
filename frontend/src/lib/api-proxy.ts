@@ -10,9 +10,12 @@ export class RequestError extends Error {
 }
 
 export function errorResponse(detail: string, status: number, errorCode?: string, headers?: HeadersInit) {
+    const responseHeaders = new Headers(headers);
+    responseHeaders.set("Cache-Control", "private, no-store");
+    if (status === 401) responseHeaders.set("WWW-Authenticate", "Bearer");
     return NextResponse.json(
         errorCode ? { detail, error_code: errorCode } : { detail },
-        { status, headers },
+        { status, headers: responseHeaders },
     );
 }
 
@@ -80,13 +83,50 @@ export function exceedsCharacters(value: string, max: number): boolean {
     return false;
 }
 
-export function backendFetch(path: string, options?: RequestInit) {
-    const base = process.env.BACKEND_URL || "http://localhost:8000";
-    return fetch(`${base}${path}`, options);
+export function requireBearer(request: Request) {
+    const authorization = request.headers.get("Authorization");
+    if (!authorization || !/^Bearer [^\s,]+$/i.test(authorization)) {
+        throw new RequestError("Please sign in to continue.", 401);
+    }
+    return authorization;
 }
 
-export function postJson(path: string, body: Record<string, unknown>) {
-    return backendFetch(path, {
+export async function verifyUploadSession(request: Request) {
+    const authorization = requireBearer(request);
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const unavailable = new RequestError("Sign-in verification is unavailable. Please try again shortly.", 503);
+    if (!url || !key) throw unavailable;
+    const response = await fetch(new URL("/auth/v1/user", url), {
+        headers: { apikey: key, Authorization: authorization },
+        cache: "no-store",
+        redirect: "error",
+        signal: request.signal,
+    }).catch(() => { throw unavailable; });
+    void response.body?.cancel().catch(() => undefined);
+    if (response.status === 401 || response.status === 403) {
+        throw new RequestError("Please sign in to continue.", 401);
+    }
+    if (!response.ok) throw unavailable;
+}
+
+export function backendFetch(request: Request, path: string, options?: RequestInit) {
+    const base = process.env.BACKEND_URL || "http://localhost:8000";
+    const headers = new Headers(options?.headers);
+    headers.set("Authorization", requireBearer(request));
+    const idempotencyKey = request.headers.get("Idempotency-Key");
+    if (idempotencyKey) headers.set("Idempotency-Key", idempotencyKey);
+    return fetch(`${base}${path}`, {
+        ...options,
+        headers,
+        cache: "no-store",
+        redirect: "error",
+        signal: request.signal,
+    });
+}
+
+export function postJson(request: Request, path: string, body: Record<string, unknown>) {
+    return backendFetch(request, path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -100,6 +140,15 @@ export function capacityResponse() {
         "capacity_exhausted",
         { "Retry-After": "1" },
     );
+}
+
+export function usageHeaders(response: Response) {
+    const headers = new Headers({ "Cache-Control": "private, no-store" });
+    for (const name of ["X-Usage-Warning", "X-Usage-Reset"]) {
+        const value = response.headers.get(name);
+        if (value) headers.set(name, value);
+    }
+    return headers;
 }
 
 export async function upstreamError(response: Response, fallback: string) {
@@ -121,21 +170,31 @@ export async function upstreamError(response: Response, fallback: string) {
         return capacityResponse();
     }
     const detail = {
+        401: "Please sign in to continue.",
         422: "Check the request fields and try again.",
         429: "Too many requests. Please try again shortly.",
         503: "The service is unavailable. Please try again shortly.",
     }[response.status] ?? fallback;
+    if (response.status === 429) {
+        const headers = usageHeaders(response);
+        const retryAfter = response.headers.get("Retry-After");
+        if (retryAfter) headers.set("Retry-After", retryAfter);
+        return errorResponse(detail, response.status, undefined, headers);
+    }
     return errorResponse(detail, response.status);
 }
 
 export async function jsonResponse(response: Response, fallback: string) {
     if (!response.ok) return upstreamError(response, fallback);
-    return NextResponse.json(await response.json(), { status: response.status });
+    return NextResponse.json(await response.json(), {
+        status: response.status,
+        headers: usageHeaders(response),
+    });
 }
 
-export async function proxyJson(path: string, fallback: string, options?: RequestInit) {
+export async function proxyJson(request: Request, path: string, fallback: string) {
     try {
-        return await jsonResponse(await backendFetch(path, options), fallback);
+        return await jsonResponse(await backendFetch(request, path, { method: request.method }), fallback);
     } catch (error) {
         return proxyError(error, fallback);
     }
@@ -143,7 +202,8 @@ export async function proxyJson(path: string, fallback: string, options?: Reques
 
 export async function proxyJsonPost(request: Request, path: string, fallback: string) {
     try {
-        return await jsonResponse(await postJson(path, await readJson(request)), fallback);
+        requireBearer(request);
+        return await jsonResponse(await postJson(request, path, await readJson(request)), fallback);
     } catch (error) {
         return proxyError(error, fallback);
     }

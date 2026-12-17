@@ -14,7 +14,7 @@ def pytest_configure(config):
     test_env.setenv("GOOGLE_API_KEY", "test-dummy-key")
     test_env.setenv("GOOGLE_GENAI_USE_VERTEXAI", "false")
     test_env.setenv("SUPABASE_URL", "http://database.invalid")
-    test_env.setenv("SUPABASE_SERVICE_KEY", "dummy.jwt.signature")
+    test_env.setenv("SUPABASE_ANON_KEY", "dummy.jwt.signature")
     test_env.delenv("YOUTUBE_COOKIES", raising=False)
 
 
@@ -82,8 +82,28 @@ class FakeSupabase:
 
 
 @pytest.fixture
-def client():
+def client(offline_routes):
     from app.main import app
 
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def offline_routes(monkeypatch):
+    from contextlib import asynccontextmanager
+
+    from app import database
+    from app.access import protect
+    from app.main import app
+
+    @asynccontextmanager
+    async def sample_account(request):
+        yield "offline"
+
+    monkeypatch.setattr(database, "account", sample_account)
+    app.dependency_overrides[protect] = lambda: None
+    try:
+        yield
+    finally:
+        app.dependency_overrides.pop(protect)

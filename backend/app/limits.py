@@ -1,5 +1,6 @@
 from threading import BoundedSemaphore
 
+from starlette.datastructures import MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -63,6 +64,9 @@ class RequestBoundary:
             nonlocal started
             if message["type"] == "http.response.start":
                 started = True
+                headers = MutableHeaders(scope=message)
+                headers["Cache-Control"] = "private, no-store"
+                headers.update(scope.get("usage_headers", {}))
             await send(message)
 
         try:

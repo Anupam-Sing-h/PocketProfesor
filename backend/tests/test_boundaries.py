@@ -15,8 +15,10 @@ from app.routers import chat, content, quiz
 from app.services import youtube_service
 from tests.conftest import FakeSupabase
 
+pytestmark = pytest.mark.usefixtures("offline_routes")
+
 VIDEO_URL = "https://youtu.be/dQw4w9WgXcQ"
-CHAT = {"content_id": "synthetic", "message": "A question", "session_id": "session"}
+CHAT = {"request_id": "11111111-1111-4111-b111-111111111111", "content_id": "synthetic", "message": "A question", "session_id": "session"}
 INTERNAL = "synthetic private provider detail"
 
 
@@ -34,11 +36,11 @@ def test_readiness_tracks_database_recovery(client, monkeypatch):
 
     def database_response(request):
         requests.append(request)
-        assert request.url.path == "/rest/v1/contents"
-        assert dict(request.url.params) == {"select": "id", "limit": "1"}
+        assert request.url.path == "/rest/v1/rpc/app_ready"
+        assert request.method == "POST"
         if not available:
             raise httpx.ConnectError(INTERNAL, request=request)
-        return httpx.Response(200, json=[])
+        return httpx.Response(200, json=True)
 
     async_client = httpx.AsyncClient
     monkeypatch.setattr(
@@ -68,7 +70,7 @@ def test_readiness_rejects_success_page_without_database_rows(client, monkeypatc
     async def placeholder(*args, **kwargs):
         return httpx.Response(200, text="<html>Paused</html>", request=httpx.Request("GET", "http://test"))
 
-    monkeypatch.setattr(httpx.AsyncClient, "get", placeholder)
+    monkeypatch.setattr(httpx.AsyncClient, "post", placeholder)
     assert client.get("/ready").status_code == 503
 
 
