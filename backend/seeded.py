@@ -143,6 +143,14 @@ def main():
             token = jwt.encode({"sub": subject, "exp": int(time.time()) + 300}, SECRET, algorithm="HS256")
             return {"access_token": token}
 
+        @app.get("/auth/v1/user")
+        async def sample_user(request: Request):
+            try:
+                claims = jwt.decode(request.headers.get("authorization", "")[7:], SECRET, algorithms=["HS256"])
+            except jwt.InvalidTokenError:
+                return JSONResponse({"detail": "Invalid sample session"}, status_code=401)
+            return {"id": claims["sub"], "role": "authenticated"}
+
         @app.post("/auth/v1/logout")
         async def sample_logout():
             return {}

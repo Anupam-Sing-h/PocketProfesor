@@ -17,6 +17,14 @@ import { POST as reviewCard } from "@/app/api/study-progress/[id]/flashcard-revi
 const videoUrl = "https://www.youtube.com/watch?v=abcdefghijk";
 const authorization = "Bearer fixture-token";
 const importKey = crypto.randomUUID();
+const account = { id: "fixture-account", role: "authenticated", is_anonymous: false };
+
+function signedIn(upstream: (url: URL | string, options: RequestInit) => Promise<Response>) {
+    vi.stubGlobal("fetch", (url: URL | string, options: RequestInit) =>
+        String(url) === "http://localhost:54321/auth/v1/user"
+            ? Promise.resolve(Response.json(account))
+            : upstream(url, options));
+}
 
 function postJson(body: unknown): NextRequest {
     return new NextRequest("http://localhost/api", {
@@ -50,7 +58,7 @@ describe("Next.js API proxy", () => {
 
     it.each(requests)("protects and forwards %s %s", async (method, path, route) => {
         const upstream = vi.fn().mockResolvedValue(Response.json({}));
-        vi.stubGlobal("fetch", upstream);
+        signedIn(upstream);
         const url = `http://localhost/api${path}`;
         const context = { params: Promise.resolve({ id: "doc" }) };
 
@@ -68,9 +76,22 @@ describe("Next.js API proxy", () => {
         expect(upstream.mock.calls[0][1].headers.get("Authorization")).toBe(authorization);
     });
 
+    it.each([generateQuiz, chat, processVideo])("rejects an invalid session before malformed JSON", async route => {
+        const upstream = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
+        vi.stubGlobal("fetch", upstream);
+        const request = new Request("http://localhost/api", {
+            method: "POST", headers: { Authorization: authorization }, body: "{",
+        });
+        expect((await route(request)).status).toBe(401);
+        expect(request.bodyUsed).toBe(false);
+        expect(upstream).toHaveBeenCalledExactlyOnceWith(
+            new URL("http://localhost:54321/auth/v1/user"), expect.anything(),
+        );
+    });
+
     it("rejects an oversized video request before forwarding it", async () => {
         const upstream = vi.fn().mockResolvedValue(Response.json({ status: "processing" }));
-        vi.stubGlobal("fetch", upstream);
+        signedIn(upstream);
 
         const response = await processVideo(postJson({ url: videoUrl, extra: "a".repeat(64 * 1024) }));
 
@@ -79,7 +100,7 @@ describe("Next.js API proxy", () => {
     });
 
     it("rejects a PDF larger than 20 MiB before forwarding it", async () => {
-        const upstream = vi.fn().mockResolvedValue(Response.json({ id: "fixture-account" }));
+        const upstream = vi.fn().mockResolvedValue(Response.json(account));
         vi.stubGlobal("fetch", upstream);
         const formData = new FormData();
         formData.set("file", new File([new Uint8Array(20 * 1024 * 1024 + 1)], "fixture.pdf", {
@@ -108,7 +129,7 @@ describe("Next.js API proxy", () => {
         });
         const upstream = vi.fn()
             .mockResolvedValueOnce(new Response(null, { status: 401 }))
-            .mockResolvedValueOnce(Response.json({ id: "fixture-account" }))
+            .mockResolvedValueOnce(Response.json(account))
             .mockResolvedValueOnce(Response.json({ status: "processing" }));
         vi.stubGlobal("fetch", upstream);
         const rejected = request();
@@ -124,7 +145,7 @@ describe("Next.js API proxy", () => {
 
     it("rejects an oversized chat message before forwarding it", async () => {
         const upstream = vi.fn().mockResolvedValue(Response.json({}));
-        vi.stubGlobal("fetch", upstream);
+        signedIn(upstream);
 
         const response = await chat(postJson({ message: "🌍".repeat(4001) }));
 
@@ -137,7 +158,7 @@ describe("Next.js API proxy", () => {
         const upstream = vi.fn().mockResolvedValue(new Response("data: [DONE]\n\n", {
             headers: { "X-Usage-Warning": "90", "X-Usage-Reset": "2026-12-19T00:00:00+00:00" },
         }));
-        vi.stubGlobal("fetch", upstream);
+        signedIn(upstream);
 
         const response = await chat(postJson({ message }));
 
@@ -158,7 +179,7 @@ describe("Next.js API proxy", () => {
         const upstream = vi.fn().mockResolvedValue(new Response(null, {
             status: 429, headers: { "Retry-After": "30" },
         }));
-        vi.stubGlobal("fetch", upstream);
+        signedIn(upstream);
 
         const response = await processVideo(postJson({ url: videoUrl }));
 
@@ -188,7 +209,7 @@ describe("Next.js API proxy", () => {
             status: 503,
             headers: { "Retry-After": "1" },
         }));
-        vi.stubGlobal("fetch", upstream);
+        signedIn(upstream);
 
         const response = await generateFlashcards(postJson({ content_id: "material-1" }));
 
@@ -201,7 +222,7 @@ describe("Next.js API proxy", () => {
         const upstream = vi.fn().mockResolvedValue(
             Response.json({ detail: "fixture-internal-error" }, { status: 500 }),
         );
-        vi.stubGlobal("fetch", upstream);
+        signedIn(upstream);
 
         const response = await generateFlashcards(postJson({ content_id: "material-1" }));
 
@@ -211,7 +232,7 @@ describe("Next.js API proxy", () => {
 
     it("does not expose fetch exceptions in JSON", async () => {
         using log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-        vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("fixture-internal-error")));
+        signedIn(vi.fn().mockRejectedValue(new Error("fixture-internal-error")));
 
         const response = await generateFlashcards(postJson({ content_id: "material-1" }));
 

@@ -1,9 +1,9 @@
-import { backendFetch, jsonResponse, PDF_MAX_BYTES, proxyError, readBody, RequestError, verifyUploadSession } from "@/lib/api-proxy";
+import { backendFetch, jsonResponse, PDF_MAX_BYTES, proxyError, readBody, RequestError, verifySession } from "@/lib/api-proxy";
 
 export async function POST(request: Request) {
     const fallback = "Failed to process PDF";
     try {
-        await verifyUploadSession(request);
+        await verifySession(request);
         const body = await readBody(request, PDF_MAX_BYTES + 64 * 1024);
         const contentType = request.headers.get("content-type") ?? "";
         const formData = await new Response(body, { headers: { "Content-Type": contentType } })

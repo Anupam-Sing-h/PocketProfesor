@@ -61,6 +61,7 @@ export async function readBody(request: Request, limit: number): Promise<ArrayBu
 }
 
 export async function readJson(request: Request): Promise<Record<string, unknown>> {
+    await verifySession(request);
     const text = new TextDecoder().decode(await readBody(request, JSON_MAX_BYTES));
     try {
         const body: unknown = JSON.parse(text);
@@ -91,7 +92,7 @@ export function requireBearer(request: Request) {
     return authorization;
 }
 
-export async function verifyUploadSession(request: Request) {
+export async function verifySession(request: Request) {
     const authorization = requireBearer(request);
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -103,11 +104,14 @@ export async function verifyUploadSession(request: Request) {
         redirect: "error",
         signal: request.signal,
     }).catch(() => { throw unavailable; });
-    void response.body?.cancel().catch(() => undefined);
-    if (response.status === 401 || response.status === 403) {
+    if ([400, 401, 403, 422].includes(response.status)) {
         throw new RequestError("Please sign in to continue.", 401);
     }
     if (!response.ok) throw unavailable;
+    const user = await response.json().catch(() => null);
+    if (!user?.id || user.role !== "authenticated" || user.is_anonymous) {
+        throw new RequestError("Please sign in to continue.", 401);
+    }
 }
 
 export function backendFetch(request: Request, path: string, options?: RequestInit) {
@@ -202,7 +206,6 @@ export async function proxyJson(request: Request, path: string, fallback: string
 
 export async function proxyJsonPost(request: Request, path: string, fallback: string) {
     try {
-        requireBearer(request);
         return await jsonResponse(await postJson(request, path, await readJson(request)), fallback);
     } catch (error) {
         return proxyError(error, fallback);
