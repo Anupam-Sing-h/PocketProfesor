@@ -1,0 +1,12 @@
+# Next.js server only. Never prefix the shared secret with NEXT_PUBLIC_.
+APP_MODE=synthetic-staging
+STAGING_PROXY_SECRET=
+BACKEND_URL=http://127.0.0.1:8001
+SEEDED_DEMO=0
+
+# Browser build settings. This key is a loopback fixture marker.
+NEXT_PUBLIC_APP_MODE=synthetic-staging
+NEXT_PUBLIC_API_URL=/api
+NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:55431
+NEXT_PUBLIC_SUPABASE_ANON_KEY=synthetic
+NEXT_PUBLIC_STAGING_PDF_MIB=4

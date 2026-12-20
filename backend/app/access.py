@@ -4,9 +4,10 @@ from uuid import UUID
 from fastapi import Request
 
 from app import usage
+from app.config import settings
 from app.database import supabase
 from app.errors import PublicError
-from app.limits import EXPENSIVE_PATHS
+from app.limits import EXPENSIVE_PATHS, PDF_MAX_BYTES
 
 
 async def protect(request: Request):
@@ -16,9 +17,13 @@ async def protect(request: Request):
         yield
         return
 
+    if settings.synthetic and path == "/process-video":
+        raise PublicError(403, "External videos are disabled in staging.")
     if path == "/process-pdf":
         form = await request.form()
         size = getattr(form.get("file"), "size", 0) or 0
+        if size > PDF_MAX_BYTES:
+            raise PublicError(413, f"PDF exceeds {settings.pdf_mib} MiB.", code="pdf_too_large")
         fingerprint = None
         data = {}
     else:

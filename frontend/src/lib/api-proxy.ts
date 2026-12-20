@@ -1,6 +1,18 @@
 import { NextResponse } from "next/server";
 
-export const PDF_MAX_BYTES = 20 * 1024 * 1024;
+import { pdfMiB } from "./profile";
+import { stagingSecret } from "./staging-server";
+
+export { pdfBytes as PDF_MAX_BYTES } from "./profile";
+
+function proxyCredential() {
+    try {
+        return stagingSecret();
+    } catch {
+        throw new RequestError("The service is unavailable.", 503);
+    }
+}
+
 const JSON_MAX_BYTES = 64 * 1024;
 
 export class RequestError extends Error {
@@ -94,6 +106,7 @@ export function requireBearer(request: Request) {
 
 export async function verifySession(request: Request) {
     const authorization = requireBearer(request);
+    proxyCredential();
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     const unavailable = new RequestError("Sign-in verification is unavailable. Please try again shortly.", 503);
@@ -118,6 +131,9 @@ export function backendFetch(request: Request, path: string, options?: RequestIn
     const base = process.env.BACKEND_URL || "http://localhost:8000";
     const headers = new Headers(options?.headers);
     headers.set("Authorization", requireBearer(request));
+    const secret = proxyCredential();
+    headers.delete("X-Study-Proxy");
+    if (secret) headers.set("X-Study-Proxy", secret);
     const idempotencyKey = request.headers.get("Idempotency-Key");
     if (idempotencyKey) headers.set("Idempotency-Key", idempotencyKey);
     return fetch(`${base}${path}`, {
@@ -160,7 +176,7 @@ export async function upstreamError(response: Response, fallback: string) {
         const body = await response.json().catch(() => null);
         switch (body?.error_code) {
             case "pdf_too_large":
-                return errorResponse("PDF files must be at most 20 MiB and 200 pages.", 413, "pdf_too_large");
+                return errorResponse(`PDF files must be at most ${pdfMiB} MiB and 200 pages.`, 413, "pdf_too_large");
             case "transcript_too_large":
                 return errorResponse("Transcripts must be 200,000 characters or fewer.", 413, "transcript_too_large");
             case "chat_too_long":

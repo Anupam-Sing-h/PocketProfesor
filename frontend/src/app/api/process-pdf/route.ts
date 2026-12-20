@@ -1,3 +1,4 @@
+import { pdfMiB } from "@/lib/profile";
 import { backendFetch, jsonResponse, PDF_MAX_BYTES, proxyError, readBody, RequestError, verifySession } from "@/lib/api-proxy";
 
 export async function POST(request: Request) {
@@ -9,10 +10,11 @@ export async function POST(request: Request) {
         const formData = await new Response(body, { headers: { "Content-Type": contentType } })
             .formData()
             .catch(() => { throw new RequestError("Expected a multipart PDF upload", 400); });
+        if (formData.getAll("file").length !== 1) throw new RequestError("Expected one PDF", 400);
         const file = formData.get("file");
         if (!(file instanceof File)) throw new RequestError("A PDF file is required", 400);
         if (file.size > PDF_MAX_BYTES) {
-            throw new RequestError("PDF files must be 20 MiB or smaller.", 413, "pdf_too_large");
+            throw new RequestError(`PDF files must be ${pdfMiB} MiB or smaller.`, 413, "pdf_too_large");
         }
 
         const response = await backendFetch(request, "/process-pdf", {

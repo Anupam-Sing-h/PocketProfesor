@@ -9,12 +9,12 @@ from google.genai import errors as genai_errors
 from google.genai import types
 
 from app.config import settings
+from app.services.synthetic import synthetic_client
 from app.usage import PROVIDER_TIMEOUT_MS, provider_attempt, token_estimate
 
 logger = logging.getLogger(__name__)
 
-# Initialize the new SDK client
-client = genai.Client(
+client = synthetic_client if settings.synthetic else genai.Client(
     api_key=settings.gemini_api_key, http_options=types.HttpOptions(timeout=PROVIDER_TIMEOUT_MS)
 ) if settings.gemini_api_key else None
 

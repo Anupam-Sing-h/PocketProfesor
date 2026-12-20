@@ -11,6 +11,7 @@
  * because the ANDROID client endpoint isn't blocked like the WEB one.
  */
 
+import { synthetic } from "./profile";
 import { decode as htmlDecode } from 'he';
 
 export interface TranscriptSegment {
@@ -46,6 +47,7 @@ export async function fetchTranscript(
     preferredLang: string,
     signal: AbortSignal,
 ): Promise<TranscriptResult> {
+    if (synthetic) throw new Error("External videos are disabled in staging.");
     // Step 1: Fetch YouTube watch page to get INNERTUBE_API_KEY and cookies
     const watchUrl = `https://www.youtube.com/watch?v=${videoId}`;
     const pageResponse = await fetch(watchUrl, {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { synthetic } from "@/lib/profile";
 import Image from "next/image";
 import { useParams, useRouter } from "next/navigation";
 import { BookOpen, BrainCircuit, MessageSquare, Youtube, FileText, ChevronRight, Play, AlertCircle } from "lucide-react";
@@ -114,7 +115,7 @@ function Dashboard({ contentId }: { contentId: string }) {
 
                 <Card className="glass overflow-hidden bg-muted/10 border-muted">
                     <CardContent className="p-4 relative">
-                        {content.source_type === 'youtube' && content.thumbnail_url && (
+                        {!synthetic && content.source_type === 'youtube' && content.thumbnail_url && (
                             <div className="flex flex-col md:flex-row gap-6 items-start">
                                 <div className="w-full md:w-1/3 aspect-video rounded-lg overflow-hidden shrink-0 bg-muted">
                                     <Image src={content.thumbnail_url} alt="Thumbnail" fill className="object-cover" unoptimized />

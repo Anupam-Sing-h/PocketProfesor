@@ -1,0 +1,8 @@
+# Synthetic fixture only. The runner supplies an ephemeral shared secret.
+APP_MODE=synthetic-staging
+STAGING_PROXY_SECRET=
+STAGING_PDF_MIB=4
+FRONTEND_URL=http://127.0.0.1:3001
+SUPABASE_URL=http://127.0.0.1:55431
+SUPABASE_ANON_KEY=synthetic
+USAGE_DATABASE_URL=postgresql://api_meter@127.0.0.1:55432/pp_stage

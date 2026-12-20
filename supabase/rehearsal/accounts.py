@@ -215,17 +215,18 @@ def run():
         print("Failed generation and interrupted chat retried with identical IDs and reloaded once")
 
 
-with RestProxyServer((LOOPBACK, 0), Gateway) as proxy:
-    os.environ.update(SUPABASE_URL=f"http://{LOOPBACK}:{proxy.server_port}", SUPABASE_ANON_KEY="synthetic",
-                      GEMINI_API_KEY="synthetic")
-    thread = Thread(target=proxy.serve_forever)
-    thread.start()
-    try:
-        if len(sys.argv) == 1:
-            run()
-        else:
-            from replacement import replacement
-            replacement(LESSON, headers, Provider, release, sql)
-    finally:
-        proxy.shutdown()
-        thread.join()
+if __name__ == "__main__":
+    with RestProxyServer((LOOPBACK, 0), Gateway) as proxy:
+        os.environ.update(SUPABASE_URL=f"http://{LOOPBACK}:{proxy.server_port}", SUPABASE_ANON_KEY="synthetic",
+                          GEMINI_API_KEY="synthetic")
+        thread = Thread(target=proxy.serve_forever)
+        thread.start()
+        try:
+            if len(sys.argv) == 1:
+                run()
+            else:
+                from replacement import replacement
+                replacement(LESSON, headers, Provider, release, sql)
+        finally:
+            proxy.shutdown()
+            thread.join()

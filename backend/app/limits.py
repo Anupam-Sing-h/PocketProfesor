@@ -1,12 +1,14 @@
+from secrets import compare_digest
 from threading import BoundedSemaphore
 
 from starlette.datastructures import MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.config import settings
 from app.errors import INTERNAL_ERROR, PublicError, log_failure
 
-PDF_MAX_BYTES = 20 * 1024**2
+PDF_MAX_BYTES = settings.pdf_mib * 1024**2
 PDF_MAX_PAGES = 200
 TRANSCRIPT_MAX_CHARS = 200_000
 CHAT_MAX_CHARS = 4_000
@@ -29,6 +31,23 @@ EXPENSIVE_PATHS = {
 def check_transcript_size(character_count: int) -> None:
     if character_count > TRANSCRIPT_MAX_CHARS:
         raise PublicError(413, "Transcript exceeds 200,000 characters.", code="transcript_too_large")
+
+
+class StagingBoundary:
+    """Authenticate the server hop before CORS, routing, sessions or body reads."""
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+        self.expected = settings.staging_proxy_secret.get_secret_value().encode()
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            supplied = [value for key, value in scope["headers"] if key.lower() == b"x-study-proxy"]
+            if len(supplied) != 1 or not self.expected or not compare_digest(supplied[0], self.expected):
+                await JSONResponse({"detail": "Forbidden"}, status_code=403,
+                                   headers={"Cache-Control": "no-store"})(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 class RequestBoundary:

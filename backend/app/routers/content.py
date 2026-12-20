@@ -3,6 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, File, UploadFile
 
+from app.config import settings
 from app.database import AccountRoute, supabase
 from app.errors import PublicError, log_failure
 from app.limits import PDF_MAX_BYTES, check_transcript_size
@@ -125,7 +126,7 @@ async def process_video_with_transcript(
         "source_url": request.url,
         "status": "processing",
         "raw_text": request.transcript_text,
-        "thumbnail_url": request.thumbnail_url,
+        "thumbnail_url": None if settings.synthetic else request.thumbnail_url,
         "duration": request.duration,
     }).execute()
     background_tasks.add_task(process_transcript_task, content_id, request.transcript_text, request.language_code)
@@ -137,7 +138,7 @@ async def process_pdf(background_tasks: BackgroundTasks, file: Annotated[UploadF
     """Process an uploaded PDF file."""
     file_bytes = await file.read(PDF_MAX_BYTES + 1)
     if len(file_bytes) > PDF_MAX_BYTES:
-        raise PublicError(413, "PDF exceeds 20 MiB.", code="pdf_too_large")
+        raise PublicError(413, f"PDF exceeds {settings.pdf_mib} MiB.", code="pdf_too_large")
     filename = file.filename or ""
     await pdf_service.validate_pdf(file_bytes, filename)
 

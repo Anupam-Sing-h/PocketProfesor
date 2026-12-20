@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
+import { synthetic, pdfBytes, pdfMiB } from "@/lib/profile";
 import { api } from "@/lib/api";
 import type { Content } from "@/types";
 
@@ -79,8 +80,8 @@ export default function HomePage() {
       return;
     }
 
-    if (file.size > 20 * 1024 * 1024) {
-      toast.error("File too large", { description: "Maximum file size is 20MB." });
+    if (file.size > pdfBytes) {
+      toast.error("File too large", { description: `Maximum file size is ${pdfMiB} MiB.` });
       return;
     }
 
@@ -125,10 +126,10 @@ export default function HomePage() {
         <div className="absolute inset-0 bg-gradient-to-br from-primary/40 via-transparent to-accent/30 pointer-events-none" />
         <div className="relative z-10 space-y-4">
           <h1 className="text-4xl md:text-5xl font-bold tracking-tight text-white">
-            Transform Any Content Into Interactive Learning
+            {synthetic ? "Synthetic staging" : "Transform Any Content Into Interactive Learning"}
           </h1>
           <p className="text-white/80 text-lg md:text-xl max-w-2xl mx-auto font-light">
-            Paste a YouTube URL or upload a PDF to generate flashcards, quizzes, and chat with AI
+            {synthetic ? "Use synthetic PDFs only. Cards, quizzes and chat use fixed sample responses." : "Paste a YouTube URL or upload a PDF to generate flashcards, quizzes, and chat with AI"}
           </p>
         </div>
       </section>
@@ -146,7 +147,7 @@ export default function HomePage() {
             </div>
             <CardTitle className="text-xl">YouTube Video</CardTitle>
             <CardDescription>
-              Paste a URL to extract the transcript and generate study materials.
+              {synthetic ? "External video requests are disabled in staging." : "Paste a URL to extract the transcript and generate study materials."}
             </CardDescription>
           </CardHeader>
           <CardContent className="relative flex-1">
@@ -155,7 +156,7 @@ export default function HomePage() {
                 placeholder="https://youtube.com/watch?v=..."
                 value={youtubeUrl}
                 onChange={(e) => validateYoutubeUrl(e.target.value)}
-                disabled={isProcessing}
+                disabled={synthetic || isProcessing}
                 className="pr-10"
               />
               {isYoutubeValid === true && (
@@ -169,7 +170,7 @@ export default function HomePage() {
           <CardFooter className="relative flex-col items-stretch space-y-4 pt-0">
             <Button
               onClick={handleProcessYoutube}
-              disabled={!isYoutubeValid || isProcessing}
+              disabled={synthetic || !isYoutubeValid || isProcessing}
               className="w-full transition-all duration-300 relative overflow-hidden"
             >
               {isProcessingYoutube ? (
@@ -224,7 +225,7 @@ export default function HomePage() {
               ) : (
                 <>
                   <p className="text-sm font-medium text-foreground">Drag & drop your PDF here</p>
-                  <p className="text-xs text-muted-foreground">or click to browse (max 20MB)</p>
+                  <p className="text-xs text-muted-foreground">or click to browse (max {pdfMiB} MiB)</p>
                 </>
               )}
             </div>

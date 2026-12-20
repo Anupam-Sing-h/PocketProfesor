@@ -11,6 +11,7 @@ from youtube_transcript_api import (
     YouTubeTranscriptApi,
 )
 
+from app.config import settings
 from app.errors import PublicError, log_failure
 from app.limits import check_transcript_size
 from app.services.ai_service import translate_text
@@ -38,6 +39,8 @@ def _fetch_transcript_sync(video_id: str):
     
     Returns: (transcript_data, language_code) tuple.
     """
+    if settings.synthetic:
+        raise PublicError(403, "External videos are disabled in staging.")
     session = requests.Session()
     try:
         # Standardize headers
@@ -97,6 +100,8 @@ async def get_transcript(url: str) -> dict:
     """
     Extracts transcript and metadata from a YouTube video.
     """
+    if settings.synthetic:
+        raise PublicError(403, "External videos are disabled in staging.")
     try:
         video_id = extract_video_id(url)
     except ValueError:

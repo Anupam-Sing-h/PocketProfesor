@@ -87,6 +87,13 @@ stop_api() {
     trap 'pg_ctl -D data -m fast -w stop >/dev/null' EXIT
 }
 
+if [[ -f staging.py ]]; then
+    createdb -T postgres pp_stage
+    start_api pp_stage
+    python -Bu staging.py
+    exit 0
+fi
+
 start_api replacement
 python -Bu accounts.py first
 stop_api

@@ -53,19 +53,21 @@ if sys.argv[1:] == ["--legacy"]:
         for entry in tar:
             if entry.isfile() and entry.name.endswith(".py"):
                 files[entry.name.removeprefix("backend/")] = tar.extractfile(entry).read()
-elif len(sys.argv) == 1:
+elif sys.argv[1:] in ([], ["--staging"]):
     files = {
         "rehearse.sh": here / "accounts.sh", "accounts.py": here / "accounts.py",
         "isolation.py": here / "isolation.py", "api_check.py": here / "api_check.py",
         "storage.sql": here / "storage.sql", "replacement.py": here / "replacement.py",
         "ledger.py": here / "ledger.py",
     }
+    if sys.argv[1:] == ["--staging"]:
+        files["staging.py"] = here / "staging.py"
     for migration in (here.parent / "migrations").glob("*.sql"):
         files["supabase/migrations/" + migration.name] = migration
     for module in (root / "backend/app").rglob("*.py"):
         files[module.relative_to(root / "backend").as_posix()] = module
 else:
-    raise SystemExit("Usage: run.py [--legacy]")
+    raise SystemExit("Usage: run.py [--legacy | --staging]")
 files["supabase/config.toml"] = here.parent / "config.toml"
 
 subprocess.run(

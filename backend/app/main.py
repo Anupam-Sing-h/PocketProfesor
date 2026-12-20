@@ -8,7 +8,7 @@ from app.access import protect
 from app.config import settings
 from app.database import database_ready
 from app.errors import handle_http_error, handle_validation_error
-from app.limits import RequestBoundary
+from app.limits import RequestBoundary, StagingBoundary
 from app.routers import chat, content, flashcards, quiz, study_progress
 from app.usage import meter_ready
 
@@ -24,6 +24,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+if settings.synthetic:
+    app.add_middleware(StagingBoundary)
 
 private = APIRouter(dependencies=[Depends(protect)])
 private.include_router(content.router, tags=["Content"])
@@ -41,6 +44,6 @@ async def health_check():
 
 @app.get("/ready", responses={503: {"description": "A required service is unconfigured or unavailable"}})
 async def readiness_check(meter: bool = Depends(meter_ready)):
-    if not (meter and settings.gemini_api_key and await database_ready()):
+    if not (meter and (settings.synthetic or settings.gemini_api_key) and await database_ready()):
         return JSONResponse({"status": "unavailable"}, status_code=503)
     return {"status": "ready"}

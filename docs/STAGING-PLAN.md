@@ -23,6 +23,41 @@ Render shares 750 free hours per workspace per month. A continuously running ser
 
 1. Recheck pauses, preview access and outstanding session revocation. Inventory destination identifiers and reject any production match. Use separate project names, credentials, callback URLs and explicit origins. Disable automatic deployment and inherited secrets. Restrict the API independently of the web frontend. CORS alone cannot restrict direct clients.
 2. Provision only the approved empty target. Keep signup disabled and RLS enabled. Use the public project key and user sessions for study data. Store the dedicated meter login only in FastAPI. Require verified TLS and confirm the connection mode supports transaction-scoped locks and roles. Expose neither the ledger nor private functions through PostgREST.
-3. Before any hosted test, separately approve the build and verify a counted provider substitute with external calls blocked. The rehearsal injects its substitute locally. No hosted substitute is configured. Confirm synthetic sign-in, owner-only file bytes, rejected writes, logout, direct API denial and separation of preview credentials.
+3. Before any hosted test, separately approve the build and verify a counted provider substitute with external calls blocked. The synthetic profile selects a local substitute. No hosted substitute is configured. Confirm synthetic sign-in, owner-only file bytes, rejected writes, logout, direct API denial and separation of preview credentials.
 4. Repeat the one-request replacement test on the chosen host. Compare SQL and provider counts after a restart and service replacement. Rehearse recovery on an isolated target and stop writes on any mismatch. Measure connection demand and latency under concurrent requests.
 5. Obtain separate permission for a bounded resumable batch trial and record actual usage and projected monthly cost before deciding on Phase 3. Leave production paused throughout. Any charge, isolation failure or uncertain usage requires stopping the trial and preserving the evidence.
+
+## Local synthetic rehearsal
+
+The `synthetic-staging` profile is for a clean local export. Only the loopback fixtures below are approved. A hosted URL, provider key, service key, missing proxy secret or invalid mode stops startup. Render and Vercel runtime markers also stop startup. Never change the mode to work around a failed check. Keep the regular local profile separate. It still supports the existing live adapters and a 20 MiB PDF limit.
+
+Use the [FastAPI settings](staging-backend.example) and [Next.js settings](staging-frontend.example) as references. They contain no credentials. The blank secret deliberately fails validation. Each rehearsal generates a fresh 32-byte random value in memory. A paired run needs the same 64-character lowercase hexadecimal value on both servers. Keep it out of browser settings, URLs, logs, shell history and Git. Restart both processes with a fresh value after a suspected disclosure. Start with an empty environment and no inherited project settings.
+
+| Boundary | Local contract |
+|---|---|
+| Browser | Next.js on 127.0.0.1 port 3001. Only the relative `/api` path and fixture Auth on port 55431. |
+| Next.js | The server replaces caller-supplied proxy headers with its own `X-Study-Proxy` and forwards the user bearer only to the fixed API origin on port 8001. Session checks use the separate Auth endpoint. Redirects fail. |
+| FastAPI | The proxy credential is mandatory even on health, readiness and documentation routes. Account routes additionally verify the bearer. A missing, wrong or repeated proxy header returns 403. |
+| Database | Dedicated `pp_stage` database with the restricted `api_meter` login on loopback port 55432 or the rehearsal's private /work socket. The Auth and PostgREST gateway uses a synthetic public marker. |
+| Uploads | Both limits default to 4 MiB. Set both templates to the same integer from 1 to 4 and rebuild the frontend. The request envelope allows 64 KiB for multipart metadata. |
+| Provider | Fixed sample cards, eight quiz items, deterministic 768-dimensional embeddings, sample translation and streamed chat. These fixtures test application behavior only. They do not assess learning quality. |
+
+### Commands and expected observations
+
+Use the [clean export procedure](../README.md#start-the-seeded-dashboard) with the locked dependencies installed. Run these commands from the repository root. Include the supabase directory in the export for the Docker rehearsals. The proxy probe builds Next.js, so use a disposable export for it. No credentials are required.
+
+```powershell
+backend/.venv/Scripts/python.exe -B supabase/rehearsal/run.py --staging
+backend/.venv/Scripts/python.exe -B supabase/rehearsal/run.py
+backend/.venv/Scripts/python.exe -B scripts/staging_proxy.py
+```
+
+The first command runs FastAPI against signed fixture identities, a loopback Auth adapter, real PostgREST and PostgreSQL inside a network-disabled container. Expect direct access 403, owner 200, other account 404, missing session 401 and readiness 200. Video import must return 403 with no retrieval, charge or insertion. An exact 4 MiB PDF should finish. An extra byte must fail before charging. Check the durable request count against the fixture counters after replay. A failed attempt retains its debit. Counters in memory reset with the process. PostgreSQL remains authoritative.
+
+The second command exercises the ordinary account, restart and recovery checks. The third uses a built Next.js server with loopback receivers standing in for Auth and FastAPI. It checks forwarded headers, browser scripts, responses and the upload boundary. These are separate checks. They do not qualify a managed gateway, an external host or a live AI provider.
+
+### Decision and stop conditions
+
+**GO for local synthetic testing only. NO-GO for cloud provisioning, deployment and Phase 3.** The owner confirmed personal use, no linked Render payment method and Google session revocation during the prior preflight. Existing preview credentials overlap production scopes. Never reuse those projects or their variables. Recheck actual remaining allowances and independent access controls before approving any provisioning.
+
+Hosted operation requires a separate reviewed change to pin only newly approved origins, public project identity and TLS-verified database endpoints. Decide how authenticated health checks will work before enabling any traffic. Verify every alias and direct URL, both accounts, managed file access, rollback and replacement under the cost ceiling. Stop on any destination mismatch, external provider attempt, missing counter, unprotected path or uncertain cost. Keep production paused.

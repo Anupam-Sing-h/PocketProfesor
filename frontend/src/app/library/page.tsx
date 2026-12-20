@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { synthetic } from "@/lib/profile";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Search, Library as LibraryIcon, Youtube, FileText, Trash2 } from "lucide-react";
@@ -190,7 +191,7 @@ export default function LibraryPage() {
                                     {content.title}
                                 </h3>
 
-                                {content.source_type === 'youtube' && content.thumbnail_url && (
+                                {!synthetic && content.source_type === 'youtube' && content.thumbnail_url && (
                                     <div className="mt-auto pt-4 relative">
                                         <div className="aspect-video w-full overflow-hidden rounded-lg bg-muted relative">
                                             {/* Using standard img to avoid next/image domain config issues */}

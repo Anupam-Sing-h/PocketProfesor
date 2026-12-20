@@ -49,7 +49,7 @@ async def account(request: Request):
         raise PublicError(503, "Sign-in is unavailable.")
     headers = {"apikey": settings.supabase_anon_key, "Authorization": f"Bearer {token}"}
     try:
-        async with httpx.AsyncClient(timeout=5) as auth:
+        async with httpx.AsyncClient(trust_env=not settings.synthetic, timeout=5) as auth:
             response = await auth.get(f"{base}/auth/v1/user", headers=headers)
         if response.status_code in {400, 401, 403, 422}:
             raise unauthorized()
@@ -62,7 +62,7 @@ async def account(request: Request):
         log_failure("Session verification", exc)
         raise PublicError(503, "Sign-in is unavailable.") from None
 
-    with httpx.Client(headers=headers, timeout=10) as transport:
+    with httpx.Client(trust_env=not settings.synthetic, headers=headers, timeout=10) as transport:
         db = SyncPostgrestClient(f"{base}/rest/v1", headers=headers, http_client=transport)
         scope = _current.set(db)
         try:
@@ -75,7 +75,7 @@ async def database_ready() -> bool:
     if not settings.supabase_url or not settings.supabase_anon_key:
         return False
     try:
-        async with httpx.AsyncClient(timeout=2) as client:
+        async with httpx.AsyncClient(trust_env=not settings.synthetic, timeout=2) as client:
             response = await client.post(
                 f"{settings.supabase_url.rstrip('/')}/rest/v1/rpc/app_ready",
                 headers={"apikey": settings.supabase_anon_key}, json={},
