@@ -132,6 +132,10 @@ def main():
             no_proxy=HOST,
         )
         from app.main import app
+        from app.usage import meter_ready
+
+        # This fixture rejects metered routes before dispatch.
+        app.dependency_overrides[meter_ready] = lambda: True
 
         @app.post("/auth/v1/token")
         async def sample_session(request: Request):

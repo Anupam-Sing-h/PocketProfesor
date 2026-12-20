@@ -1,19 +1,19 @@
-"""Daily usage and work reservations for all processes on one API host."""
+"""Daily usage and work reservations for API processes sharing a PostgreSQL ledger."""
 
 import os
-import sqlite3
-from contextlib import asynccontextmanager, closing, contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
-from pathlib import Path
 from uuid import uuid4
 
-from app.errors import PublicError
+import psycopg
+
+from app.config import settings
+from app.errors import PublicError, log_failure
 
 LEASE_SECONDS = 900
 PROVIDER_TIMEOUT_MS = 60_000
-DEFAULT_DB_PATH = Path(__file__).resolve().parents[1] / "usage.sqlite3"
 IMPORT_PATHS = frozenset({"/process-pdf", "/process-video", "/process-video-with-transcript"})
 REPLAY_PATHS = frozenset({"/chat", "/generate-flashcards", "/generate-quiz"})
 METRICS = ("jobs", "requests", "tokens", "upload_bytes")
@@ -23,8 +23,8 @@ LIMITS = {
 }
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
+def _now(database) -> datetime:
+    return database.execute("SELECT clock_timestamp()").fetchone()[0].astimezone(UTC)
 
 
 def _limit(name: str, default: int) -> int:
@@ -35,48 +35,58 @@ def _limit(name: str, default: int) -> int:
 
 
 @contextmanager
-def _transaction(path: str, *, initialize: bool = False):
-    with closing(sqlite3.connect(path, timeout=2)) as database, database:
-        database.execute("BEGIN IMMEDIATE")
-        if initialize:
-            database.execute("""
-                CREATE TABLE IF NOT EXISTS work (
-                    owner TEXT NOT NULL,
-                    path TEXT NOT NULL,
-                    request_id TEXT NOT NULL,
-                    kind TEXT NOT NULL,
-                    fingerprint TEXT,
-                    expires_at REAL NOT NULL,
-                    lease TEXT NOT NULL,
-                    completed INTEGER NOT NULL DEFAULT 0,
-                    PRIMARY KEY (owner, path, request_id)
-                ) STRICT
-            """)
-            database.execute("""
-                CREATE INDEX IF NOT EXISTS work_active ON work (kind, expires_at, owner)
-            """)
-            database.execute("""
-                CREATE TABLE IF NOT EXISTS daily_usage (
-                    day TEXT NOT NULL,
-                    owner TEXT NOT NULL,
-                    jobs INTEGER NOT NULL,
-                    requests INTEGER NOT NULL,
-                    tokens INTEGER NOT NULL,
-                    upload_bytes INTEGER NOT NULL,
-                    PRIMARY KEY (day, owner)
-                ) STRICT
-            """)
-        yield database
+def _transaction():
+    """Serialize short read/check/write operations, never the provider call."""
+    url = settings.usage_database_url.get_secret_value().strip()
+    if not url.startswith(("postgresql://", "postgres://")):
+        raise PublicError(503, "Usage accounting is unavailable.")
+    try:
+        with psycopg.connect(url, connect_timeout=3, prepare_threshold=None) as connection:
+            with connection.cursor() as database:
+                database.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+                database.execute("SET LOCAL ROLE study_meter")
+                database.execute("SET LOCAL search_path = pg_catalog, study_usage, pg_temp")
+                database.execute("SET LOCAL lock_timeout = '2s'")
+                database.execute("SET LOCAL statement_timeout = '4s'")
+                # Every mutation includes a global budget or lease. Take one transaction
+                # lock before reading either, then use fresh READ COMMITTED snapshots.
+                database.execute("SELECT pg_advisory_xact_lock(734201, 1)")
+                yield database
+    except psycopg.Error as exc:
+        log_failure("Usage accounting", exc)
+        raise PublicError(503, "Usage accounting is unavailable.") from None
+
+
+def meter_ready() -> bool:
+    try:
+        with _transaction() as database:
+            database.execute("SELECT 1 FROM work, daily_usage LIMIT 0")
+            return database.execute("""
+                SELECT bool_and(has_table_privilege(relation, 'INSERT')
+                                AND has_table_privilege(relation, 'UPDATE'))
+                FROM (VALUES ('work'), ('daily_usage')) AS ledger(relation)
+            """).fetchone()[0]
+    except PublicError:
+        return False
 
 
 def _update_usage(database, day: str, owner: str, counts: tuple[int, int, int, int]) -> None:
+    if counts[2] < 0:
+        # A negative INSERT would violate the check constraint before ON CONFLICT.
+        changed = database.execute(
+            "UPDATE daily_usage SET tokens = tokens + %s WHERE day = %s AND owner IN (%s, '')",
+            (counts[2], day, owner),
+        ).rowcount
+        if changed != 2:
+            raise PublicError(503, "Usage accounting is unavailable.")
+        return
     database.executemany("""
-        INSERT INTO daily_usage VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO daily_usage VALUES (%s, %s, %s, %s, %s, %s)
         ON CONFLICT (day, owner) DO UPDATE SET
-            jobs = jobs + excluded.jobs,
-            requests = requests + excluded.requests,
-            tokens = tokens + excluded.tokens,
-            upload_bytes = upload_bytes + excluded.upload_bytes
+            jobs = daily_usage.jobs + excluded.jobs,
+            requests = daily_usage.requests + excluded.requests,
+            tokens = daily_usage.tokens + excluded.tokens,
+            upload_bytes = daily_usage.upload_bytes + excluded.upload_bytes
     """, [(day, subject, *counts) for subject in (owner, "")])
 
 
@@ -87,7 +97,7 @@ def _check_usage(
     warning = 0
     for subject, scope in ((owner, "USER"), ("", "GLOBAL")):
         current = database.execute("""
-            SELECT jobs, requests, tokens, upload_bytes FROM daily_usage WHERE day = ? AND owner = ?
+            SELECT jobs, requests, tokens, upload_bytes FROM daily_usage WHERE day = %s AND owner = %s
         """, (now.date().isoformat(), subject)).fetchone() or (0, 0, 0, 0)
         for metric, default, used, requested in zip(METRICS, LIMITS[scope], current, counts, strict=True):
             limit = _limit(f"{scope}_DAILY_{metric.upper()}", default)
@@ -112,7 +122,6 @@ def _duplicate() -> PublicError:
 
 @dataclass
 class Reservation:
-    database_path: str
     owner: str
     path: str
     request_id: str
@@ -139,13 +148,13 @@ async def reserve(owner: str, path: str, request_id: str, size: int, *, fingerpr
     """Reserve an authenticated ASGI dispatch through its stream or background work."""
     if not owner or not request_id or size < 0 or path not in IMPORT_PATHS | REPLAY_PATHS:
         raise ValueError("Invalid usage reservation")
-    reservation = Reservation(os.getenv("USAGE_DB_PATH") or str(DEFAULT_DB_PATH), owner, path, request_id)
+    reservation = Reservation(owner, path, request_id)
     kind = "import" if path in IMPORT_PATHS else "generation"
-    with _transaction(reservation.database_path, initialize=True) as database:
-        now = _now()
+    with _transaction() as database:
+        now = _now(database)
         timestamp = now.timestamp()
         existing = database.execute("""
-            SELECT fingerprint, expires_at, completed FROM work WHERE owner = ? AND path = ? AND request_id = ?
+            SELECT fingerprint, expires_at, completed FROM work WHERE owner = %s AND path = %s AND request_id = %s
         """, reservation.key).fetchone()
         if existing:
             if existing[1] > timestamp or path not in REPLAY_PATHS or not fingerprint or existing[0] != fingerprint:
@@ -157,7 +166,7 @@ async def reserve(owner: str, path: str, request_id: str, size: int, *, fingerpr
             upload_bytes = size if path in IMPORT_PATHS else 0
             _check_usage(database, now, owner, (1, 1, 1, upload_bytes), reservation.headers)
             account_active, global_active = database.execute("""
-                SELECT COALESCE(SUM(owner = ?), 0), COUNT(*) FROM work WHERE kind = ? AND expires_at > ?
+                SELECT COALESCE(SUM(CASE WHEN owner = %s THEN 1 ELSE 0 END), 0), COUNT(*) FROM work WHERE kind = %s AND expires_at > %s
             """, (owner, kind, timestamp)).fetchone()
             if account_active >= 1 or global_active >= _limit(f"GLOBAL_{kind.upper()}_CONCURRENCY", 2):
                 raise PublicError(
@@ -165,7 +174,7 @@ async def reserve(owner: str, path: str, request_id: str, size: int, *, fingerpr
                     code="study_concurrency_limit", headers={"Retry-After": "1"},
                 )
             database.execute(
-                """INSERT INTO work VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+                """INSERT INTO work VALUES (%s, %s, %s, %s, %s, %s, %s, false)
                    ON CONFLICT (owner, path, request_id) DO UPDATE SET
                        expires_at = excluded.expires_at, lease = excluded.lease""",
                 (*reservation.key, kind, fingerprint, timestamp + LEASE_SECONDS, reservation.lease),
@@ -180,10 +189,10 @@ async def reserve(owner: str, path: str, request_id: str, size: int, *, fingerpr
     finally:
         _current.reset(context)
         if not reservation.replay:
-            with _transaction(reservation.database_path) as database:
+            with _transaction() as database:
                 database.execute(
-                    """UPDATE work SET expires_at = 0, completed = ?
-                       WHERE owner = ? AND path = ? AND request_id = ? AND lease = ?""",
+                    """UPDATE work SET expires_at = 0, completed = %s
+                       WHERE owner = %s AND path = %s AND request_id = %s AND lease = %s""",
                     (completed, *reservation.key, reservation.lease),
                 )
 
@@ -203,11 +212,11 @@ def provider_attempt(estimated_tokens: int):
         return
     if reservation.replay:
         raise _duplicate()
-    with _transaction(reservation.database_path) as database:
-        now = _now()
+    with _transaction() as database:
+        now = _now(database)
         day = now.date().isoformat()
         changed = database.execute("""
-            UPDATE work SET expires_at = ? WHERE owner = ? AND path = ? AND request_id = ? AND lease = ? AND expires_at > ?
+            UPDATE work SET expires_at = %s WHERE owner = %s AND path = %s AND request_id = %s AND lease = %s AND expires_at > %s
         """, (now.timestamp() + LEASE_SECONDS, *reservation.key, reservation.lease, now.timestamp())).rowcount
         if not changed:
             raise PublicError(409, "This study request expired.", code="study_request_expired")
@@ -225,5 +234,5 @@ def provider_attempt(estimated_tokens: int):
         yield reported_tokens
     finally:
         if actual is not None and actual != estimated_tokens:
-            with _transaction(reservation.database_path) as database:
+            with _transaction() as database:
                 _update_usage(database, day, reservation.owner, (0, 0, actual - estimated_tokens, 0))

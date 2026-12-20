@@ -10,6 +10,7 @@ from app.database import database_ready
 from app.errors import handle_http_error, handle_validation_error
 from app.limits import RequestBoundary
 from app.routers import chat, content, flashcards, quiz, study_progress
+from app.usage import meter_ready
 
 app = FastAPI(title="PocketProfesor API", version="1.0.0")
 
@@ -39,7 +40,7 @@ async def health_check():
 
 
 @app.get("/ready", responses={503: {"description": "A required service is unconfigured or unavailable"}})
-async def readiness_check():
-    if not (settings.gemini_api_key and await database_ready()):
+async def readiness_check(meter: bool = Depends(meter_ready)):
+    if not (meter and settings.gemini_api_key and await database_ready()):
         return JSONResponse({"status": "unavailable"}, status_code=503)
     return {"status": "ready"}

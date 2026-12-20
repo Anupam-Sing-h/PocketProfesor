@@ -15,6 +15,7 @@ def pytest_configure(config):
     test_env.setenv("GOOGLE_GENAI_USE_VERTEXAI", "false")
     test_env.setenv("SUPABASE_URL", "http://database.invalid")
     test_env.setenv("SUPABASE_ANON_KEY", "dummy.jwt.signature")
+    test_env.setenv("USAGE_DATABASE_URL", "")
     test_env.delenv("YOUTUBE_COOKIES", raising=False)
 
 

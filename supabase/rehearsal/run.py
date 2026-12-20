@@ -1,12 +1,12 @@
 """Build from public dependencies, then supply application files only to an isolated run."""
 
-from io import BytesIO
-from pathlib import Path
 import os
 import re
-import sys
 import subprocess
+import sys
 import tarfile
+from io import BytesIO
+from pathlib import Path
 
 here = Path(__file__).resolve().parent
 root = here.parents[1]
@@ -57,7 +57,8 @@ elif len(sys.argv) == 1:
     files = {
         "rehearse.sh": here / "accounts.sh", "accounts.py": here / "accounts.py",
         "isolation.py": here / "isolation.py", "api_check.py": here / "api_check.py",
-        "storage.sql": here / "storage.sql",
+        "storage.sql": here / "storage.sql", "replacement.py": here / "replacement.py",
+        "ledger.py": here / "ledger.py",
     }
     for migration in (here.parent / "migrations").glob("*.sql"):
         files["supabase/migrations/" + migration.name] = migration

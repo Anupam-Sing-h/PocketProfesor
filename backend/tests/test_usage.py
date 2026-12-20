@@ -1,7 +1,7 @@
 import asyncio
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
 from types import SimpleNamespace
@@ -18,7 +18,30 @@ from app.services import ai_service, embedding_service
 @pytest.fixture
 def ledger(tmp_path, monkeypatch):
     path = tmp_path / "usage.sqlite3"
-    monkeypatch.setenv("USAGE_DB_PATH", str(path))
+    # The offline suite runs without Docker. Production has no SQLite fallback.
+    class OfflineCursor(sqlite3.Cursor):
+        def execute(self, sql, params=()):
+            return super().execute(sql.replace("%s", "?"), params)
+
+        def executemany(self, sql, params):
+            return super().executemany(sql.replace("%s", "?"), params)
+
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""
+            CREATE TABLE work (owner, path, request_id, kind, fingerprint, expires_at, lease,
+                               completed, PRIMARY KEY(owner, path, request_id));
+            CREATE TABLE daily_usage (day, owner, jobs, requests, tokens, upload_bytes,
+                                      PRIMARY KEY(day, owner));
+        """)
+
+    @contextmanager
+    def transaction():
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            yield db.cursor(OfflineCursor)
+
+    monkeypatch.setattr(usage, "_transaction", transaction)
+    monkeypatch.setattr(usage, "_now", lambda db: datetime.now(UTC))
     monkeypatch.setenv("USAGE_GLOBAL_GENERATION_CONCURRENCY", "2")
     return path
 
@@ -203,7 +226,7 @@ async def test_truncated_provider_results_are_charged_and_rejected(ledger, monke
 @pytest.mark.asyncio
 async def test_expired_work_releases_slot_without_refunding_dispatched_attempt(ledger, monkeypatch):
     current = datetime(2030, 1, 1, 12, tzinfo=UTC)
-    monkeypatch.setattr(usage, "_now", lambda: current)
+    monkeypatch.setattr(usage, "_now", lambda db: current)
     ready = asyncio.Event()
     expired = asyncio.Event()
 
@@ -233,7 +256,7 @@ async def test_expired_work_releases_slot_without_refunding_dispatched_attempt(l
 async def test_daily_quota_resets_at_utc_midnight_and_attempt_settles_on_dispatch_day(ledger, monkeypatch):
     monkeypatch.setenv("USAGE_USER_DAILY_JOBS", "1")
     current = datetime(2030, 1, 1, 23, 59, 59, tzinfo=UTC)
-    monkeypatch.setattr(usage, "_now", lambda: current)
+    monkeypatch.setattr(usage, "_now", lambda db: current)
 
     async with usage.reserve("a", "/chat", "before", 20) as job:
         assert job.headers["X-Usage-Warning"] == "90"

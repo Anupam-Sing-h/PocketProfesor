@@ -13,6 +13,7 @@ from app.config import settings
 from app.main import app
 from app.routers import chat, content, quiz
 from app.services import youtube_service
+from app.usage import meter_ready
 from tests.conftest import FakeSupabase
 
 pytestmark = pytest.mark.usefixtures("offline_routes")
@@ -31,6 +32,7 @@ def unexpected_work(*args, **kwargs):
 
 
 def test_readiness_tracks_database_recovery(client, monkeypatch):
+    monkeypatch.setitem(app.dependency_overrides, meter_ready, lambda: True)
     available = True
     requests = []
 
@@ -60,6 +62,7 @@ def test_readiness_tracks_database_recovery(client, monkeypatch):
 
 
 def test_readiness_rejects_missing_configuration_without_query(client, monkeypatch):
+    monkeypatch.setitem(app.dependency_overrides, meter_ready, lambda: True)
     monkeypatch.setattr(settings, "gemini_api_key", "")
     monkeypatch.setattr(httpx, "AsyncClient", unexpected_work)
     assert client.get("/ready").status_code == 503
@@ -67,11 +70,18 @@ def test_readiness_rejects_missing_configuration_without_query(client, monkeypat
 
 
 def test_readiness_rejects_success_page_without_database_rows(client, monkeypatch):
+    monkeypatch.setitem(app.dependency_overrides, meter_ready, lambda: True)
     async def placeholder(*args, **kwargs):
         return httpx.Response(200, text="<html>Paused</html>", request=httpx.Request("GET", "http://test"))
 
     monkeypatch.setattr(httpx.AsyncClient, "post", placeholder)
     assert client.get("/ready").status_code == 503
+
+
+def test_unconfigured_meter_refuses_readiness(client, monkeypatch):
+    monkeypatch.setattr(httpx, "AsyncClient", unexpected_work)
+    assert client.get("/ready").status_code == 503
+    assert client.get("/health").status_code == 200
 
 
 def test_transcript_limit_precedes_persistence(client, monkeypatch):

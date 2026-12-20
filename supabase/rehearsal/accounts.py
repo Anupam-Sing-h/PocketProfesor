@@ -1,20 +1,21 @@
 import json
 import logging
 import os
-import sqlite3
 import subprocess
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event, Thread
 from types import SimpleNamespace as Record
+from unittest.mock import patch
 from uuid import uuid4
 
 import httpx
 import jwt
-from fastapi.testclient import TestClient
-
 from api_check import CONTROL, LESSON, LOOPBACK, RestProxy, RestProxyServer
+from fastapi.testclient import TestClient
 from isolation import isolation
+from pydantic import SecretStr
 
 secret = os.environ.pop("PGRST_JWT_SECRET")
 sql = ["psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-c"]
@@ -84,6 +85,7 @@ class Provider:
 
 
 def run():
+    from app.config import settings
     from app.main import app
     from app.services import ai_service, embedding_service
 
@@ -125,6 +127,14 @@ def run():
         def job(user):
             return {"content_id": user, "request_id": str(uuid4())}
 
+        with patch.object(settings, "usage_database_url", SecretStr("")):
+            assert client.get("/ready").status_code == 503
+            assert client.post(generate, headers=a, json=job(LESSON)).status_code == 503
+            assert client.get(f"/contents/{LESSON}", headers=a).status_code == 200
+            assert not calls
+        assert client.get("/ready").status_code == 200
+        print("Meter outage: readiness and generation 503, saved lesson 200, zero provider calls")
+
         assert client.post(generate, headers=b, json=job(LESSON)).status_code == 404
         assert client.post("/chat", headers=b, json=dict(job(LESSON), message="Hi", session_id="s")).status_code == 404
         assert client.post("/generate-flashcards", headers=b, json=job(LESSON)).status_code == 404
@@ -145,8 +155,7 @@ def run():
             results = [future.result().raise_for_status().json() for future in accepted]
         assert post(a, first).json() == results[0]
         assert calls == ["generate", "generate"]
-        with sqlite3.connect(os.environ["USAGE_DB_PATH"]) as db:
-            assert db.execute("select jobs,requests,tokens from daily_usage where owner=''").fetchone() == (2, 2, 34)
+        assert subprocess.check_output([*sql, "select jobs,requests,tokens from study_usage.daily_usage where owner=''"]).strip() == b"2|2|34"
         print("Concurrent generation 200/200/429, in-flight duplicate 409, saved replay 200, two calls and 34 tokens")
         for user, auth, other, result in zip((LESSON, CONTROL), (a, b), (b, a), results):
             answer = dict(job(user), version_id=result["version_id"], answers={result["questions"][0]["id"]: "B"})
@@ -170,8 +179,7 @@ def run():
         assert client.post(path, headers=upload, json=payload).status_code == 409
         assert client.get(f"/contents/{saved}", headers=a).json()["status"] == "ready"
         assert client.get(f"/contents/{saved}", headers=b).status_code == 404
-        with sqlite3.connect(os.environ["USAGE_DB_PATH"]) as db:
-            assert db.execute("select requests,tokens from daily_usage where owner=''").fetchone() == (5, 52)
+        assert subprocess.check_output([*sql, "select requests,tokens from study_usage.daily_usage where owner=''"]).strip() == b"5|52"
         print("Grading, history deletion, stream replay and background import confirmed, five calls and 52 tokens")
         retry, turn = job(LESSON), dict(job(LESSON), session_id="retry", message="Retry")
         Provider.fail = True
@@ -188,11 +196,15 @@ def run():
 
 with RestProxyServer((LOOPBACK, 0), Gateway) as proxy:
     os.environ.update(SUPABASE_URL=f"http://{LOOPBACK}:{proxy.server_port}", SUPABASE_ANON_KEY="synthetic",
-                      GEMINI_API_KEY="synthetic", USAGE_DB_PATH="/work/usage.sqlite3")
+                      GEMINI_API_KEY="synthetic")
     thread = Thread(target=proxy.serve_forever)
     thread.start()
     try:
-        run()
+        if len(sys.argv) == 1:
+            run()
+        else:
+            from replacement import replacement
+            replacement(LESSON, headers, Provider, release, sql)
     finally:
         proxy.shutdown()
         thread.join()

@@ -1,6 +1,6 @@
 # Phase 2 local account isolation
 
-Use synthetic data only. Keep production paused, billing disabled and the legacy project disconnected. Start with a fresh Supabase project. Only the account migration belongs in its migration path. The guarded SQL under `supabase/legacy` belongs to a separate recovery exercise. Never map legacy rows to new accounts.
+Use synthetic data only. Keep production paused, billing disabled and the legacy project disconnected. Start with a fresh Supabase project. Apply the account migration followed by the usage migration in `supabase/migrations`. The guarded SQL under `supabase/legacy` belongs to a separate recovery exercise. Never map legacy rows to new accounts.
 
 ## Sessions and permissions
 
@@ -14,11 +14,15 @@ All application tables require a user ID. Composite foreign keys bind children t
 
 FastAPI handles the local video route so admission happens before caption retrieval. The Next transcript adapter remains in `frontend/src/lib/youtube-transcript.ts` for comparison on an approved host. No hosted path is qualified. Never inject a personal YouTube session.
 
-## Local limits
+## Shared PostgreSQL limits
 
-The API host owns one persistent SQLite file, defaulting to `backend/usage.sqlite3`. All processes must open the same durable file through `USAGE_DB_PATH`. Keep it outside served directories with access restricted to the API. Separate replicas or ephemeral files break the shared limit. Do not scale out or resume hosted traffic on this configuration.
+Use one PostgreSQL database and the same limits across all API processes. The migration creates the private `study_usage` schema and a `study_meter` role without login rights. This role can read, insert and update counters and leases. It has no access to lesson data. Keep the schema out of PostgREST and give no web or user role membership. The account routes still use the caller's bearer token for lesson data.
 
-| Budget | Account | All accounts on the host |
+For local tests, the rehearsal provisions a separate `api_meter` login with `NOINHERIT` and grants it `study_meter`. FastAPI reads `USAGE_DATABASE_URL` from the backend environment or its private settings file. Use a dedicated login with only that membership, an explicit database and a local socket or loopback host. Never use a database owner or send this setting to Next.js. The runner sets it for you. The migration expects a fresh cluster with no existing role of that name. If the name collides, stop and inspect membership and ownership before proceeding.
+
+Missing or inaccessible accounting returns 503 for metered work. The readiness probe checks the meter and the study database. The read-only seeded demo skips the meter probe and refuses writes. There is no SQLite fallback. The old `USAGE_DB_PATH` has no effect. Use a fresh synthetic database. This migration does not convert previously used SQLite counters. Never cut over an active budget to an empty ledger.
+
+| Budget | Account | All accounts sharing the database |
 |---|---:|---:|
 | Import jobs at once | 1 | 2 |
 | Generation or chat jobs at once | 1 | 2 |
@@ -29,7 +33,7 @@ The API host owns one persistent SQLite file, defaulting to `backend/usage.sqlit
 
 These are local engineering defaults. They authorize no spend. Override daily values with `USAGE_{USER,GLOBAL}_DAILY_{JOBS,REQUESTS,TOKENS,UPLOAD_BYTES}` and global concurrency with `USAGE_GLOBAL_{IMPORT,GENERATION}_CONCURRENCY`. The existing request size and process capacity limits still apply.
 
-An immediate SQLite transaction checks both budgets and reserves the job. Uploads count PDF file bytes or the JSON import body. Each model call, embedding batch and retry reserves its request and estimated tokens before dispatch. The estimate uses UTF-8 bytes plus framing and the output cap. Reported usage replaces the estimate. Missing or uncertain reports retain it. A lease expires after 15 minutes without another attempt. Expired work cannot charge against a newer lease. Already dispatched charges remain. Daily counters switch at midnight UTC. Each attempt settles on its dispatch day.
+Each accounting transaction takes the same PostgreSQL advisory lock before checking either budget. It uses the database clock and reads committed values after acquiring the lock. The lock is released before any provider call. A timeout fails closed. A crash after dispatch can leave the full estimate charged. Uploads count PDF file bytes or the JSON import body. Each model call, embedding batch and retry reserves its request and estimated tokens before dispatch. The estimate uses UTF-8 bytes plus framing and the output cap. Reported usage replaces the estimate. Missing or uncertain reports retain it. A lease expires after 15 minutes without another attempt. Expired work cannot charge against a newer lease. Already dispatched charges remain. Daily counters switch at midnight UTC. Each attempt settles on its dispatch day.
 
 Keep a UUID stable for the same request. An active duplicate, changed payload or repeated import returns 409. A completed generation or chat replays stored data without another provider call. A failed attempt can retry with the same input and ID, subject to the remaining budget. Save and reuse the exact JSON body. An exhausted budget returns 429 before dispatch. Streams already open report errors in the stream. A background failure marks the import as failed. The browser displays warning headers at 50%, 75% and 90% when available before the response starts. Saved material remains readable.
 
@@ -37,6 +41,18 @@ Keep a UUID stable for the same request. An active duplicate, changed payload or
 
 Run `backend/.venv/Scripts/python.exe -B supabase/rehearsal/run.py` from the repository root with Docker Desktop. The runner builds from pinned dependencies and executes with networking disabled. The CLI resets a socket-only database. The test uses signed synthetic identities, a loopback Auth response, real PostgREST, pgvector and RLS, a Storage metadata fixture and a counted provider substitute. It checks cross-account reads and writes, grading, search, chat deletion, uploads, replay, concurrent rejection, retry and independent SQL results. Use `--legacy` only for the separate recovery exercise with the historical application at 5eb4c49.
 
+The replacement check gives each process a fresh local path. It restarts PostgreSQL after the first quiz. With a daily cap of one request, the same quiz must replay with HTTP 200 and a new request must return 429. Both the provider log and the version table must contain one entry. A separate three-account race, denied login, simulated midnight and expired lease check exercise the real ledger.
+
+### Backup and rollback
+
+Stop all writers before taking a consistent database backup. Keep the meter role definition and grants with the recovery instructions. Database dumps do not provision cluster roles. Restore into a separate empty target and compare counters, leases, saved versions, role privileges and RLS before switching connections. Keep metered writes off if any record differs. Preserve the original database until the restored target passes.
+
+The rehearsal restores a pre-meter snapshot into a separate database and checks the synthetic lesson and RLS. This rollback target is for read-only recovery. After metered operations have started, restore the matching ledger too or roll forward. Never reset usage by pointing workers at the pre-meter snapshot. The rehearsal also restores the application and ledger archives together and compares all ledger rows. It does not restore managed Auth configuration or Storage file bytes.
+
 For the browser check follow the seeded instructions in the README. Open the first library, visit Axes, sign out and go Back. Expect the sign-in form. The second account must still show an empty library after reload.
 
 Managed Auth, file transfers through the Storage service, durable hosted quotas, provider billing and staging isolation still require separate checks. Before Phase 3 staging, verify an isolated target and qualify those service boundaries with synthetic accounts. If isolation fails, stop writes and keep access restricted. Roll forward with a correction or restore a verified new-environment backup. Keep RLS enabled and legacy data disconnected.
+
+## Staging decision
+
+**NO-GO for hosted staging and Phase 3.** The local replacement test addresses loss of usage on an ephemeral API disk. It cannot prove managed permissions, connection limits or host recovery. See the [zero-cost staging plan](STAGING-PLAN.md).
