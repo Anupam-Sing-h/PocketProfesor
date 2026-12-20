@@ -15,6 +15,7 @@ beforeEach(() => {
     vi.stubEnv("NEXT_PUBLIC_API_URL", "/api");
     vi.stubEnv("BACKEND_URL", "http://127.0.0.1:8001");
     vi.stubEnv("SEEDED_DEMO", "0");
+    vi.stubEnv("NEXT_TELEMETRY_DISABLED", "1");
 });
 
 it.each([
@@ -23,6 +24,9 @@ it.each([
     ["NEXT_PUBLIC_API_URL", "https://production.invalid"], ["BACKEND_URL", "https://production.invalid"],
     ["NEXT_PUBLIC_SUPABASE_URL", "https://production.invalid"], ["NEXT_PUBLIC_STAGING_PROXY_SECRET", "bad"],
     ["GEMINI_API_KEY", "bad"], ["SUPABASE_SERVICE_KEY", "bad"], ["VERCEL", "1"],
+    ["http_proxy", "http://proxy.invalid"], ["HTTPS_PROXY", "http://proxy.invalid"],
+    ["NEXT_TELEMETRY_DISABLED", "0"],
+    ["ALL_PROXY", "http://proxy.invalid"], ["NODE_USE_ENV_PROXY", "1"], ["NODE_OPTIONS", "--use-env-proxy"],
 ])("rejects an unsafe %s before sending credentials", async (name, value) => {
     vi.stubEnv(name, value);
     expect(stagingSecret).toThrow();

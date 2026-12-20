@@ -13,7 +13,12 @@ export function stagingSecret(): string | undefined {
             backend === "http://127.0.0.1:8001") throw invalid;
         return;
     }
-    if (mode !== "synthetic-staging" || !secret || !/^[0-9a-f]{64}$/.test(secret) ||
+    const proxyEnv = Object.entries(process.env).some(([name, value]) =>
+        !!value && /^(https?_proxy|all_proxy|node_use_env_proxy)$/i.test(name));
+    const proxyFlag = [process.env.NODE_OPTIONS, ...process.execArgv]
+        .some(value => /--use[-_]env[-_]proxy/i.test(value ?? ""));
+    if (proxyEnv || proxyFlag || process.env.NEXT_TELEMETRY_DISABLED !== "1" ||
+        mode !== "synthetic-staging" || !secret || !/^[0-9a-f]{64}$/.test(secret) ||
         new Set(secret).size < 8 || !/^[1-4]$/.test(limit ?? "4") ||
         process.env.NEXT_PUBLIC_API_URL !== "/api" || auth !== "http://127.0.0.1:55431" ||
         process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY !== "synthetic" || backend !== "http://127.0.0.1:8001" ||

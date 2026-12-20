@@ -1,5 +1,6 @@
 # Next.js server only. Never prefix the shared secret with NEXT_PUBLIC_.
 APP_MODE=synthetic-staging
+NEXT_TELEMETRY_DISABLED=1
 STAGING_PROXY_SECRET=
 BACKEND_URL=http://127.0.0.1:8001
 SEEDED_DEMO=0

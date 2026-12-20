@@ -42,6 +42,8 @@ Use the [FastAPI settings](staging-backend.example) and [Next.js settings](stagi
 | Uploads | Both limits default to 4 MiB. Set both templates to the same integer from 1 to 4 and rebuild the frontend. The request envelope allows 64 KiB for multipart metadata. |
 | Provider | Fixed sample cards, eight quiz items, deterministic 768-dimensional embeddings, sample translation and streamed chat. These fixtures test application behavior only. They do not assess learning quality. |
 
+Use a fresh build for each public configuration. Next.js records a digest of the public settings in the build ID and refuses startup if the mode, Auth settings, API base or upload limit changes. Set `NEXT_TELEMETRY_DISABLED=1` before building and starting. Do not inherit HTTP proxy variables or Node environment proxy flags. Staging checks these at startup and on proxy calls. The staging browser policy blocks remote images, frames and media and limits connections to the same origin and local Auth.
+
 ### Commands and expected observations
 
 Use the [clean export procedure](../README.md#start-the-seeded-dashboard) with the locked dependencies installed. Run these commands from the repository root. Include the supabase directory in the export for the Docker rehearsals. The proxy probe builds Next.js, so use a disposable export for it. No credentials are required.

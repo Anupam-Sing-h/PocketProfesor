@@ -32,6 +32,18 @@ def main():
     )
     node = ["node", "node_modules/next/dist/bin/next"]
     subprocess.run([*node, "build", "--turbopack"], check=True, cwd=web)
+    for overrides, reason in (
+        ({"NEXT_PUBLIC_STAGING_PDF_MIB": "2"}, "Public settings differ"),
+        ({"APP_MODE": "local", "NEXT_PUBLIC_APP_MODE": "local", "STAGING_PROXY_SECRET": "",
+          "BACKEND_URL": "http://127.0.0.1:8000", "NEXT_PUBLIC_SUPABASE_URL": "https://production.invalid",
+          "NEXT_PUBLIC_STAGING_PDF_MIB": None}, "Public settings differ"),
+        ({"HTTP_PROXY": "http://proxy.invalid"}, "Unsafe staging configuration"),
+    ):
+        env = {k: v for k, v in {**os.environ, **overrides}.items() if v is not None}
+        result = subprocess.run([*node, "start", "-H", HOST, "-p", "3001"], cwd=web, env=env,
+                                capture_output=True, timeout=15)
+        assert result.returncode and reason.encode() in result.stdout + result.stderr
+    print("Changed cap, profile mismatch and proxy environment each prevented startup")
     chunks = list((web / ".next/static").rglob("*.js"))
     assert chunks and not any(secret.encode() in path.read_bytes() for path in chunks)
     print("No proxy credential in browser scripts")
@@ -77,6 +89,13 @@ def main():
             Thread(target=target.serve_forever, daemon=True).start()
             stack.callback(target.shutdown)
         stack.enter_context(server("frontend", [*node, "start", "-H", HOST, "-p", "3001"], 3001, "/"))
+        with closing(HTTPConnection(HOST, 3001, timeout=20)) as page:
+            page.request("GET", "/")
+            response = page.getresponse()
+            policy = response.headers["Content-Security-Policy"]
+            assert "img-src 'self' data:" in policy and "connect-src 'self' http://127.0.0.1:55431" in policy
+            assert secret.encode() not in response.read()
+            print("Browser policy restricts images and connections to local fixtures")
         assert request("contents") == 200
         assert request("process-video", b"blocked") == 403
         prefix = b'--sample\r\nContent-Disposition: form-data; name="file"; filename="sample.pdf"\r\nContent-Type: application/pdf\r\n\r\n'
