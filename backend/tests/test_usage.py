@@ -60,7 +60,7 @@ def test_three_workers_share_two_generation_slots(ledger):
         async def submit():
             try:
                 async with usage.reserve(owner, "/generate-quiz", owner, 50):
-                    with usage.provider_attempt(20) as record:
+                    async with usage.provider_attempt(20) as record:
                         record(15)
                     gate.wait(timeout=10)
                     return 200
@@ -93,14 +93,14 @@ async def test_one_import_and_generation_per_account_and_replay_spends_once(ledg
                 async with usage.reserve("a", "/process-video", "another", 50):
                     pytest.fail("same account admitted concurrent import")
             assert second_import.value.status_code == 429
-        with usage.provider_attempt(40) as record:
+        async with usage.provider_attempt(40) as record:
             record(10)
 
     previous = read_usage(ledger)
     async with usage.reserve("a", "/generate-quiz", "r", 20, fingerprint="original") as replay:
         assert replay.replay
         with pytest.raises(PublicError) as blocked:
-            with usage.provider_attempt(40):
+            async with usage.provider_attempt(40):
                 pytest.fail("a generation call was allowed on replay")
         assert blocked.value.status_code == 409
     with pytest.raises(PublicError) as mismatch:
@@ -232,12 +232,12 @@ async def test_expired_work_releases_slot_without_refunding_dispatched_attempt(l
 
     async def abandoned():
         async with usage.reserve("a", "/chat", "abandoned", 20):
-            with usage.provider_attempt(30):
+            async with usage.provider_attempt(30):
                 pass
             ready.set()
             await expired.wait()
             with pytest.raises(PublicError) as stale:
-                with usage.provider_attempt(30):
+                async with usage.provider_attempt(30):
                     pytest.fail("expired work could dispatch")
             assert stale.value.code == "study_request_expired"
 
@@ -245,7 +245,7 @@ async def test_expired_work_releases_slot_without_refunding_dispatched_attempt(l
     await ready.wait()
     current += timedelta(seconds=usage.LEASE_SECONDS + 1)
     async with usage.reserve("a", "/chat", "fresh", 20):
-        with usage.provider_attempt(20) as record:
+        async with usage.provider_attempt(20) as record:
             record(10)
     expired.set()
     await task
@@ -260,10 +260,10 @@ async def test_daily_quota_resets_at_utc_midnight_and_attempt_settles_on_dispatc
 
     async with usage.reserve("a", "/chat", "before", 20) as job:
         assert job.headers["X-Usage-Warning"] == "90"
-        with usage.provider_attempt(10) as record:
+        async with usage.provider_attempt(10) as record:
             current += timedelta(seconds=1)
             record(5)
-        with usage.provider_attempt(10) as record:
+        async with usage.provider_attempt(10) as record:
             record(7)
     async with usage.reserve("a", "/chat", "after", 20):
         pass
@@ -285,3 +285,34 @@ async def test_account_upload_byte_budget_is_checked_before_work(ledger, monkeyp
     async with usage.reserve("b", "/process-pdf", "r2", 26):
         pass
     assert read_usage(ledger)[0][2:] == (2, 0, 0, 101)
+
+@pytest.mark.asyncio
+async def test_stalled_meter_does_not_block_other_requests(monkeypatch):
+    from threading import Event
+
+    from pydantic import SecretStr
+
+    started = asyncio.Event()
+    release = Event()
+    loop = asyncio.get_running_loop()
+
+    def stall(*args, **kwargs):
+        loop.call_soon_threadsafe(started.set)
+        assert release.wait(3), "meter connection blocked the event loop"
+        raise usage.psycopg.OperationalError("simulated outage")
+
+    monkeypatch.setattr(usage.settings, "usage_database_url", SecretStr("postgresql://localhost/test"))
+    monkeypatch.setattr(usage.psycopg, "connect", stall)
+
+    async def submit():
+        with pytest.raises(PublicError) as error:
+            async with usage.reserve("a", "/generate-quiz", "blocked", 1):
+                pytest.fail("unmetered dispatch")
+        assert error.value.status_code == 503
+
+    task = asyncio.create_task(submit())
+    try:
+        await asyncio.wait_for(started.wait(), 5)
+    finally:
+        release.set()
+        await task

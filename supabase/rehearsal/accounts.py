@@ -12,6 +12,7 @@ from uuid import uuid4
 
 import httpx
 import jwt
+import psycopg
 from api_check import CONTROL, LESSON, LOOPBACK, RestProxy, RestProxyServer
 from fastapi.testclient import TestClient
 from isolation import isolation
@@ -134,6 +135,26 @@ def run():
             assert not calls
         assert client.get("/ready").status_code == 200
         print("Meter outage: readiness and generation 503, saved lesson 200, zero provider calls")
+
+        waiting, resume = Event(), Event()
+
+        def stalled_connection(*args, **kwargs):
+            waiting.set()
+            assert resume.wait(8), "saved read stalled behind the meter"
+            raise psycopg.OperationalError("synthetic outage")
+
+        # Both calls use the same TestClient portal and therefore the same event loop.
+        with patch.object(psycopg, "connect", stalled_connection), ThreadPoolExecutor(1) as pool:
+            blocked = pool.submit(client.post, generate, headers=a, json=job(LESSON))
+            try:
+                assert waiting.wait(8)
+                assert client.get(f"/contents/{LESSON}", headers=a).status_code == 200
+                assert not blocked.done()
+            finally:
+                resume.set()
+            assert blocked.result().status_code == 503
+            assert not calls
+        print("Saved lesson returned 200 while the meter was stalled, before generation failed closed")
 
         assert client.post(generate, headers=b, json=job(LESSON)).status_code == 404
         assert client.post("/chat", headers=b, json=dict(job(LESSON), message="Hi", session_id="s")).status_code == 404

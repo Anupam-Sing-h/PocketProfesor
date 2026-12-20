@@ -8,6 +8,7 @@ from datetime import UTC, datetime, time, timedelta
 from uuid import uuid4
 
 import psycopg
+from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
 from app.errors import PublicError, log_failure
@@ -35,7 +36,7 @@ def _limit(name: str, default: int) -> int:
 
 
 @contextmanager
-def _transaction():
+def _transaction(*, read_only: bool = False):
     """Serialize short read/check/write operations, never the provider call."""
     url = settings.usage_database_url.get_secret_value().strip()
     if not url.startswith(("postgresql://", "postgres://")):
@@ -44,13 +45,16 @@ def _transaction():
         with psycopg.connect(url, connect_timeout=3, prepare_threshold=None) as connection:
             with connection.cursor() as database:
                 database.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+                if read_only:
+                    database.execute("SET TRANSACTION READ ONLY")
                 database.execute("SET LOCAL ROLE study_meter")
                 database.execute("SET LOCAL search_path = pg_catalog, study_usage, pg_temp")
                 database.execute("SET LOCAL lock_timeout = '2s'")
                 database.execute("SET LOCAL statement_timeout = '4s'")
                 # Every mutation includes a global budget or lease. Take one transaction
                 # lock before reading either, then use fresh READ COMMITTED snapshots.
-                database.execute("SELECT pg_advisory_xact_lock(734201, 1)")
+                if not read_only:
+                    database.execute("SELECT pg_advisory_xact_lock(734201, 1)")
                 yield database
     except psycopg.Error as exc:
         log_failure("Usage accounting", exc)
@@ -59,7 +63,7 @@ def _transaction():
 
 def meter_ready() -> bool:
     try:
-        with _transaction() as database:
+        with _transaction(read_only=True) as database:
             database.execute("SELECT 1 FROM work, daily_usage LIMIT 0")
             return database.execute("""
                 SELECT bool_and(has_table_privilege(relation, 'INSERT')
@@ -143,11 +147,7 @@ def confirm_chat_saved() -> None:
         reservation.chat_saved = True
 
 
-@asynccontextmanager
-async def reserve(owner: str, path: str, request_id: str, size: int, *, fingerprint: str | None = None):
-    """Reserve an authenticated ASGI dispatch through its stream or background work."""
-    if not owner or not request_id or size < 0 or path not in IMPORT_PATHS | REPLAY_PATHS:
-        raise ValueError("Invalid usage reservation")
+def _admit(owner, path, request_id, size, fingerprint) -> Reservation:
     reservation = Reservation(owner, path, request_id)
     kind = "import" if path in IMPORT_PATHS else "generation"
     with _transaction() as database:
@@ -180,7 +180,24 @@ async def reserve(owner: str, path: str, request_id: str, size: int, *, fingerpr
                 (*reservation.key, kind, fingerprint, timestamp + LEASE_SECONDS, reservation.lease),
             )
             _update_usage(database, now.date().isoformat(), owner, (1, 0, 0, upload_bytes))
+    return reservation
 
+
+def _finish(reservation: Reservation, completed: bool) -> None:
+    with _transaction() as database:
+        database.execute(
+            """UPDATE work SET expires_at = 0, completed = %s
+               WHERE owner = %s AND path = %s AND request_id = %s AND lease = %s""",
+            (completed, *reservation.key, reservation.lease),
+        )
+
+
+@asynccontextmanager
+async def reserve(owner: str, path: str, request_id: str, size: int, *, fingerprint: str | None = None):
+    """Reserve an authenticated ASGI dispatch through its stream or background work."""
+    if not owner or not request_id or size < 0 or path not in IMPORT_PATHS | REPLAY_PATHS:
+        raise ValueError("Invalid usage reservation")
+    reservation = await run_in_threadpool(_admit, owner, path, request_id, size, fingerprint)
     context = _current.set(reservation)
     completed = False
     try:
@@ -189,12 +206,7 @@ async def reserve(owner: str, path: str, request_id: str, size: int, *, fingerpr
     finally:
         _current.reset(context)
         if not reservation.replay:
-            with _transaction() as database:
-                database.execute(
-                    """UPDATE work SET expires_at = 0, completed = %s
-                       WHERE owner = %s AND path = %s AND request_id = %s AND lease = %s""",
-                    (completed, *reservation.key, reservation.lease),
-                )
+            await run_in_threadpool(_finish, reservation, completed)
 
 
 def token_estimate(*parts: str, output_tokens: int = 0) -> int:
@@ -202,16 +214,7 @@ def token_estimate(*parts: str, output_tokens: int = 0) -> int:
     return sum(len(part.encode("utf-8")) + 32 for part in parts) + output_tokens
 
 
-@contextmanager
-def provider_attempt(estimated_tokens: int):
-    """Debit before sending. Refund the difference only when the provider reports usage."""
-    reservation = _current.get()
-    if reservation is None:
-        # Standalone service callers, including offline provider tests, have no API job.
-        yield lambda _actual: None
-        return
-    if reservation.replay:
-        raise _duplicate()
+def _charge(reservation: Reservation, estimated_tokens: int) -> str:
     with _transaction() as database:
         now = _now(database)
         day = now.date().isoformat()
@@ -222,7 +225,25 @@ def provider_attempt(estimated_tokens: int):
             raise PublicError(409, "This study request expired.", code="study_request_expired")
         _check_usage(database, now, reservation.owner, (0, 1, estimated_tokens, 0), reservation.headers)
         _update_usage(database, day, reservation.owner, (0, 1, estimated_tokens, 0))
+    return day
 
+
+def _settle(day: str, owner: str, delta: int) -> None:
+    with _transaction() as database:
+        _update_usage(database, day, owner, (0, 0, delta, 0))
+
+
+@asynccontextmanager
+async def provider_attempt(estimated_tokens: int):
+    """Debit before sending. Refund the difference only when the provider reports usage."""
+    reservation = _current.get()
+    if reservation is None:
+        # Standalone service callers, including offline provider tests, have no API job.
+        yield lambda _actual: None
+        return
+    if reservation.replay:
+        raise _duplicate()
+    day = await run_in_threadpool(_charge, reservation, estimated_tokens)
     actual = None
 
     def reported_tokens(tokens: int | None) -> None:
@@ -234,5 +255,4 @@ def provider_attempt(estimated_tokens: int):
         yield reported_tokens
     finally:
         if actual is not None and actual != estimated_tokens:
-            with _transaction() as database:
-                _update_usage(database, day, reservation.owner, (0, 0, actual - estimated_tokens, 0))
+            await run_in_threadpool(_settle, day, reservation.owner, actual - estimated_tokens)

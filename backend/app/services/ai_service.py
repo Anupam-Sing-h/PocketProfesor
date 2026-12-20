@@ -69,11 +69,11 @@ def _retry_delay(exc: Exception, attempt: int) -> float:
     return float(2 ** (attempt - 1))  # 1s, 2s, 4s...
 
 
-def _generate_attempt(*, model: str, contents: str, config: types.GenerateContentConfig):
+async def _generate_attempt(*, model: str, contents: str, config: types.GenerateContentConfig):
     estimated = token_estimate(
         config.system_instruction or "", contents, output_tokens=config.max_output_tokens
     )
-    with provider_attempt(estimated) as record:
+    async with provider_attempt(estimated) as record:
         response = client.models.generate_content(model=model, contents=contents, config=config)
         record(getattr(getattr(response, "usage_metadata", None), "total_token_count", None))
     if any(candidate.finish_reason == types.FinishReason.MAX_TOKENS
@@ -86,7 +86,7 @@ async def _generate_content(*, max_retries: int = 3, **kwargs):
     """client.models.generate_content with retries for transient failures only."""
     for attempt in range(1, max_retries + 1):
         try:
-            return _generate_attempt(**kwargs)
+            return await _generate_attempt(**kwargs)
         except Exception as exc:
             if not _is_retryable(exc) or attempt == max_retries:
                 raise
@@ -122,7 +122,7 @@ async def generate_structured_json(
     """Generate structured JSON output from Gemini, retrying only transient failures."""
     for attempt in range(1, max_retries + 1):
         try:
-            response = _generate_attempt(
+            response = await _generate_attempt(
                 model=settings.llm_model,
                 contents=user_prompt,
                 config=types.GenerateContentConfig(
@@ -160,7 +160,7 @@ async def generate_stream(
 ):
     """Stream text generation from Gemini. Yields text chunks."""
     estimated = token_estimate(system_prompt, user_prompt, output_tokens=CHAT_OUTPUT_TOKENS)
-    with provider_attempt(estimated) as record:
+    async with provider_attempt(estimated) as record:
         response = client.models.generate_content_stream(
             model=settings.llm_model,
             contents=user_prompt,

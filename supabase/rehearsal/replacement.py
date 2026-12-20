@@ -43,6 +43,10 @@ def replacement(lesson, headers, provider, release, sql):
     versions = int(subprocess.check_output([*sql, f"SELECT count(*) FROM study_versions WHERE owner_id='{user}'"]))
     print(f"{step} HTTP {response.status_code}, provider calls {attempts}, SQL versions {versions}")
     if step == "new":
-        passed = response.status_code == 429 and attempts == versions == 1
+        passed = (
+            response.status_code == 429 and response.json().get("error_code") == "daily_usage_limit"
+            and attempts == versions == 1
+        )
+        print("Daily budget error:", response.json().get("error_code"))
         print("VERIFIED replacement" if passed else "NOT VERIFIED")
         assert passed

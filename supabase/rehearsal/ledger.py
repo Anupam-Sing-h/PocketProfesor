@@ -27,7 +27,7 @@ def race():
     async def submit(user):
         try:
             async with usage.reserve(user, "/generate-quiz", "race", 1):
-                with usage.provider_attempt(10) as report:
+                async with usage.provider_attempt(10) as report:
                     report(12)
                 barrier.wait(timeout=8)
                 return 200
@@ -46,13 +46,13 @@ async def limits(db):
         os.environ, USAGE_USER_DAILY_UPLOAD_BYTES="8", USAGE_GLOBAL_DAILY_REQUESTS="1"
     ):
         async with usage.reserve("d", "/process-pdf", "before", 8):
-            with usage.provider_attempt(10) as report:
+            async with usage.provider_attempt(10) as report:
                 now += timedelta(seconds=1)
                 report(6)
-            with usage.provider_attempt(9):
+            async with usage.provider_attempt(9):
                 pass
             try:
-                with usage.provider_attempt(9):
+                async with usage.provider_attempt(9):
                     raise AssertionError("retry exceeded daily cap")
             except PublicError as exc:
                 assert exc.code == "daily_usage_limit"
@@ -67,7 +67,7 @@ async def limits(db):
             async with usage.reserve("e", "/chat", "fresh", 0):
                 pass
             try:
-                with usage.provider_attempt(1):
+                async with usage.provider_attempt(1):
                     raise AssertionError("stale lease admitted")
             except PublicError as exc:
                 assert exc.code == "study_request_expired"
@@ -117,6 +117,10 @@ if __name__ == "__main__":
             """, (role, role)).fetchone() == (False, False)
         assert not db.execute("SELECT has_table_privilege('study_meter','contents','SELECT')").fetchone()[0]
         original = snapshot(db)
+        with db.transaction():
+            db.execute("SELECT pg_advisory_xact_lock(734201, 1)")
+            assert usage.meter_ready()
+        print("Readiness passed with the accounting write lock held")
         asyncio.run(unavailable())
         assert snapshot(db) == original
         print("Missing or unauthorized meter returned 503 without changing usage. API roles excluded.")
