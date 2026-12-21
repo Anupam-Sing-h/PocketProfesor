@@ -165,7 +165,11 @@ def lock_network():
     denied = []
 
     def audit(event, args):
-        if event in {"socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyaddr"}:
+        # Psycopg resolves the session pooler in Python before handing the
+        # verified TLS connection to libpq. Never add its IPs to the HTTPS set.
+        if event == "socket.getaddrinfo" and args[0] == POOL:
+            allowed = args[1] in (5432, "5432") and args[3:] == (socket.SOCK_STREAM, socket.IPPROTO_TCP)
+        elif event in {"socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyaddr"}:
             allowed = args[0] in (HOST, HOST.encode(), "127.0.0.1", "::1")
         elif event in {"socket.connect", "socket.sendto"} and isinstance(args[1], tuple):
             host, port = args[1][:2]

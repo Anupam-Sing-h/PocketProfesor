@@ -3,16 +3,96 @@
 import base64
 import hashlib
 import json
+import socket
+import sys
 import time
 
 import httpx
 import managed_guard as guard
+import managed_smoke
+import psycopg
 import pytest
 from managed_smoke import expiry, session_headers
-from psycopg.conninfo import conninfo_to_dict
+from psycopg.conninfo import conninfo_attempts, conninfo_to_dict
 
 DSN = f"postgresql://api_meter.{guard.REF}:fixture@{guard.POOL}:5432/postgres?sslmode=verify-full"
 NOW = 1700000000
+
+
+def test_guarded_psycopg_resolution(monkeypatch):
+    """Drive the pinned driver's resolver with an in-memory DNS answer and no socket."""
+    hooks = []
+
+    def resolve(host, port, family=0, type=0, proto=0, flags=0):
+        for hook in hooks:
+            hook("socket.getaddrinfo", (host, port, family, type, proto))
+        ip = "1.1.1.1" if host == guard.HOST else "192.0.2.1"
+        return [(socket.AF_INET, type, proto, "", (ip, int(port)))]
+
+    monkeypatch.setattr(sys, "addaudithook", hooks.append)
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+    verify = guard.lock_network()
+    attempts = conninfo_attempts(conninfo_to_dict(DSN))
+    assert [item["hostaddr"] for item in attempts] == ["192.0.2.1"]
+    verify()
+    (audit,) = hooks
+    for host, port, kind, proto in (
+        (guard.POOL + ".invalid", "5432", socket.SOCK_STREAM, socket.IPPROTO_TCP),
+        (guard.POOL, "6543", socket.SOCK_STREAM, socket.IPPROTO_TCP),
+        (guard.POOL, "5432", socket.SOCK_DGRAM, socket.IPPROTO_UDP),
+    ):
+        with pytest.raises(PermissionError):
+            resolve(host, port, type=kind, proto=proto)
+    for event, args in (
+        ("socket.gethostbyname", (guard.POOL,)),
+        ("socket.connect", (None, ("192.0.2.1", 5432))),
+        ("socket.connect", (None, ("192.0.2.1", 443))),
+        ("socket.sendto", (None, ("192.0.2.1", 5432))),
+    ):
+        with pytest.raises(PermissionError):
+            audit(event, args)
+    with pytest.raises(RuntimeError):
+        verify()
+
+
+@pytest.mark.parametrize("failure", ["storage", "meter"])
+def test_preflight_reports_stage_without_sensitive_values(monkeypatch, capsys, failure):
+    sentinel = "sensitive-fixture-never-print"
+
+    def metadata(request):
+        assert request.url.path == "/storage/v1/bucket/materials"
+        if failure == "storage":
+            raise httpx.ConnectError(sentinel)
+        return httpx.Response(
+            200,
+            json={
+                "id": "materials",
+                "name": "materials",
+                "public": False,
+                "file_size_limit": 4194304,
+                "allowed_mime_types": ["application/pdf"],
+            },
+        )
+
+    def connect(*args, **kwargs):
+        raise psycopg.OperationalError(sentinel)
+
+    monkeypatch.setattr(psycopg, "connect", connect)
+    target = guard.Target("sb_publishable_fixture", DSN, time.monotonic() + 899)
+    expected = httpx.ConnectError if failure == "storage" else psycopg.OperationalError
+    with (
+        httpx.Client(base_url=guard.ORIGIN, transport=httpx.MockTransport(metadata)) as admin,
+        pytest.raises(expected),
+    ):
+        managed_smoke.run(target, None, admin, guard.Budget(target.deadline), None)
+    out, err = capsys.readouterr()
+    stage = (
+        "Storage metadata GET (HTTPS transport)"
+        if failure == "storage"
+        else ("read-only meter preflight (database connection or transport)")
+    )
+    assert stage in out
+    assert sentinel not in out + err and DSN not in out + err
 
 
 def receipt():
