@@ -26,6 +26,20 @@ def archive(files: dict[str, Path | bytes]) -> bytes:
     return buf.getvalue()
 
 
+if sys.argv[1:] == ["--migrations"]:
+    files = {name: here / name for name in ("accounts-init.sql", "materials-fixture.sql", "migrations.sh")}
+    for migration in sorted((here.parent / "migrations").glob("*.sql")):
+        files["supabase/migrations/" + migration.name] = migration
+    image = "public.ecr.aws/supabase/postgres:17.12.0.006@sha256:1fe65f6411963e7aee04b9bbf4dbec784879cf179e447ca54b040454bb01e6a7"
+    subprocess.run(
+        [*docker, "run", "--pull=never", "--rm", "-i", "--network=none", "--cap-drop=ALL",
+         "--security-opt=no-new-privileges", "--platform=linux/amd64", "--user=postgres",
+         "--label=pp0.rehearsal=local", "--entrypoint=/bin/bash", image,
+         "-ec", 'umask 077; cd "$(mktemp -d)"; tar -xf -; exec bash migrations.sh'],
+        input=archive(files), check=True, timeout=120,
+    )
+    sys.exit(0)
+
 build = archive({
     "Dockerfile": here / "Dockerfile",
     "pyproject.toml": root / "backend/pyproject.toml",
@@ -56,6 +70,7 @@ if sys.argv[1:] == ["--legacy"]:
 elif sys.argv[1:] in ([], ["--staging"]):
     files = {
         "rehearse.sh": here / "accounts.sh", "accounts.py": here / "accounts.py",
+        "accounts-init.sql": here / "accounts-init.sql", "materials-fixture.sql": here / "materials-fixture.sql",
         "isolation.py": here / "isolation.py", "api_check.py": here / "api_check.py",
         "storage.sql": here / "storage.sql", "replacement.py": here / "replacement.py",
         "ledger.py": here / "ledger.py",
@@ -67,7 +82,7 @@ elif sys.argv[1:] in ([], ["--staging"]):
     for module in (root / "backend/app").rglob("*.py"):
         files[module.relative_to(root / "backend").as_posix()] = module
 else:
-    raise SystemExit("Usage: run.py [--legacy | --staging]")
+    raise SystemExit("Usage: run.py [--legacy | --staging | --migrations]")
 files["supabase/config.toml"] = here.parent / "config.toml"
 
 subprocess.run(

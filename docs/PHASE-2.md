@@ -2,6 +2,8 @@
 
 Use synthetic data only. Keep production paused, billing disabled and the legacy project disconnected. Start with a fresh Supabase project. Apply the account migration followed by the usage migration in `supabase/migrations`. The guarded SQL under `supabase/legacy` belongs to a separate recovery exercise. Never map legacy rows to new accounts.
 
+Hosted staging bucket setup requires separate approval after the migrations are verified. Run `backend/.venv/Scripts/python.exe -B supabase/staging/create_materials_bucket.py --apply` with the staging secret key supplied as `SUPABASE_STAGING_STORAGE_KEY` in the operator's process environment. The command targets only `pocketprofessor-staging`. It creates or verifies a private, PDF-only `materials` bucket with a 4 MiB limit through the Storage API. An existing bucket with different settings stops the command. Read back the settings before using the bucket. During rollback, keep the bucket private and use the Storage API to remove any approved synthetic objects before removing the empty bucket.
+
 ## Sessions and permissions
 
 Use the same project URL and public anonymous key for the browser and FastAPI. Keep registration and anonymous accounts disabled. Use pre-created synthetic users for local checks. The browser exchanges email and password with Supabase Auth, keeps the access token in session storage for that tab and discards the refresh token. The supported Next path is `/api`. It forwards a bearer header, disables response caching and uses no session cookies. This avoids ambient cookie authentication. Script injection could still expose the token. Protect the origin and use HTTPS outside loopback.
@@ -48,6 +50,8 @@ The replacement check gives each process a fresh local path. It restarts Postgre
 Stop all writers before taking a consistent database backup. Keep the meter role definition and grants with the recovery instructions. Database dumps do not provision cluster roles. Restore into a separate empty target and compare counters, leases, saved versions, role privileges and RLS before switching connections. Keep metered writes off if any record differs. Preserve the original database until the restored target passes.
 
 The rehearsal restores a pre-meter snapshot into a separate database and checks the synthetic lesson and RLS. This rollback target is for read-only recovery. After metered operations have started, restore the matching ledger too or roll forward. Never reset usage by pointing workers at the pre-meter snapshot. The rehearsal also restores the application and ledger archives together and compares all ledger rows. It does not restore managed Auth configuration or Storage file bytes.
+
+Run `backend/.venv/Scripts/python.exe -B supabase/rehearsal/run.py --migrations` for the focused migration and rollback rehearsal. It uses the cached, pinned `public.ecr.aws/supabase/postgres:17.12.0.006` image and checks PostgreSQL 17.12 and installed pgvector 0.8.2. It verifies that the migrations create no bucket, supplies the existing private bucket as a local fixture, forces a transaction failure to check role rollback, and restores the pre-meter snapshot while leaving the source ledger intact.
 
 For the browser check follow the seeded instructions in the README. Open the first library, visit Axes, sign out and go Back. Expect the sign-in form. The second account must still show an empty library after reload.
 

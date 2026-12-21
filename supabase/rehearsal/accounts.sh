@@ -6,33 +6,12 @@ export PGHOST=/work PGUSER=postgres PGDATABASE=postgres
 initdb -U postgres -D data --no-locale -E UTF8 -A trust >/dev/null
 pg_ctl -D data -l server.log -o "-k /work -c listen_addresses=''" -w start >/dev/null
 trap 'pg_ctl -D data -m fast -w stop >/dev/null' EXIT
-psql -Xq -v ON_ERROR_STOP=1 <<'SQL'
-CREATE ROLE anon NOLOGIN;
-CREATE ROLE authenticated NOLOGIN;
-CREATE ROLE service_role NOLOGIN BYPASSRLS;
-CREATE ROLE authenticator LOGIN NOINHERIT;
-CREATE ROLE supabase_admin NOLOGIN;
-GRANT anon, authenticated TO authenticator;
-CREATE SCHEMA extensions;
-CREATE EXTENSION "uuid-ossp" WITH SCHEMA extensions;
-SET search_path = public, extensions;
-\i /docker-entrypoint-initdb.d/init-scripts/00000000000001-auth-schema.sql
-\i /docker-entrypoint-initdb.d/init-scripts/00000000000002-storage-schema.sql
-CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$
-    SELECT nullif(current_setting('request.jwt.claims', true), '')::jsonb
-$$;
-CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
-    SELECT (auth.jwt()->>'sub')::uuid
-$$;
-CREATE TABLE storage.buckets (id text PRIMARY KEY, name text, public boolean, file_size_limit bigint);
-CREATE TABLE storage.objects (bucket_id text REFERENCES storage.buckets(id), name text, PRIMARY KEY(bucket_id,name));
-ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
-ALTER TABLE storage.buckets ENABLE ROW LEVEL SECURITY;
-SQL
+psql -Xq -v ON_ERROR_STOP=1 -f accounts-init.sql
 # Capture a real pre-meter snapshot on a separate synthetic database.
 createdb -T postgres before_meter
 psql -Xq -d before_meter -v ON_ERROR_STOP=1 <<'SQL'
 \i supabase/migrations/20261218000000_account_isolation.sql
+\i materials-fixture.sql
 INSERT INTO auth.users(id) VALUES ('10000000-0000-4000-8000-000000000001');
 INSERT INTO contents(owner_id,title,source_type,raw_text)
 VALUES ('10000000-0000-4000-8000-000000000001','Before meter','pdf','Synthetic');
@@ -46,10 +25,12 @@ supabase db reset --remote="$target" --no-seed --yes > reset.log 2>&1 || {
 psql -XAtq -v ON_ERROR_STOP=1 <<'SQL' | grep -qx t
 SELECT NOT EXISTS (SELECT FROM public.contents) AND NOT EXISTS (SELECT FROM storage.objects)
    AND NOT EXISTS (SELECT FROM auth.users)
-   AND NOT EXISTS (SELECT FROM supabase_migrations.schema_migrations WHERE version ~ '^2026121[67]')
-   AND (SELECT NOT public FROM storage.buckets WHERE id='materials');
+   AND NOT EXISTS (SELECT FROM storage.buckets)
+   AND (SELECT array_agg(version ORDER BY version) = ARRAY['20261218000000','20261220000000']
+        FROM supabase_migrations.schema_migrations);
 SQL
-echo 'Fresh CLI reset: empty library, accounts and objects, private bucket'
+psql -Xq -v ON_ERROR_STOP=1 -f materials-fixture.sql
+echo 'Fresh CLI reset: both Phase 2 migration versions recorded; private bucket supplied by local fixture'
 createdb rollback_check
 pg_restore --exit-on-error --single-transaction -d rollback_check before.dump
 psql -XAtq -d rollback_check -v ON_ERROR_STOP=1 <<'SQL' | grep -qx t

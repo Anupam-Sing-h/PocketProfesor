@@ -395,9 +395,6 @@ $$;
 REVOKE ALL ON FUNCTION public.app_ready() FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.app_ready() TO anon;
 
-INSERT INTO storage.buckets (id, name, public, file_size_limit)
-VALUES ('materials', 'materials', false, 20971520);
-
 CREATE POLICY own_material_files ON storage.objects FOR SELECT TO authenticated
     USING (
         bucket_id = 'materials' AND name ~ '^[^/]+/[^/]+/[^/]+$'
