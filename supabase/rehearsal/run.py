@@ -5,12 +5,17 @@ import re
 import subprocess
 import sys
 import tarfile
+from contextlib import nullcontext
 from io import BytesIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 here = Path(__file__).resolve().parent
 root = here.parents[1]
 docker = ["docker", "--context", "desktop-linux"]
+step3 = sys.argv[1:] == ["--step3"]
+if sys.argv[1:] not in ([], ["--staging"], ["--legacy"], ["--migrations"], ["--step3"]):
+    raise SystemExit("Usage: run.py [--legacy | --staging | --migrations | --step3]")
 
 
 def archive(files: dict[str, Path | bytes]) -> bytes:
@@ -40,15 +45,20 @@ if sys.argv[1:] == ["--migrations"]:
     )
     sys.exit(0)
 
-build = archive({
-    "Dockerfile": here / "Dockerfile",
-    "pyproject.toml": root / "backend/pyproject.toml",
-    "uv.lock": root / "backend/uv.lock",
-})
-image = os.environ.get("REHEARSAL_IMAGE") or subprocess.run(
-    [*docker, "build", "--platform=linux/amd64", "--quiet", "-"],
-    input=build, stdout=subprocess.PIPE, check=True,
-).stdout.decode().strip()
+if step3:
+    # Only the previously verified local image. Never build, pull or use a remote context.
+    docker = ["docker", "--host", "npipe:////./pipe/dockerDesktopLinuxEngine"]
+    image = "sha256:bcb98ad5555f789b5ebdf6ea20f0f1b0169dc530267b5b200571fc08eeaabfb2"
+else:
+    build = archive({
+        "Dockerfile": here / "Dockerfile",
+        "pyproject.toml": root / "backend/pyproject.toml",
+        "uv.lock": root / "backend/uv.lock",
+    })
+    image = os.environ.get("REHEARSAL_IMAGE") or subprocess.run(
+        [*docker, "build", "--platform=linux/amd64", "--quiet", "-"],
+        input=build, stdout=subprocess.PIPE, check=True,
+    ).stdout.decode().strip()
 if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
     raise RuntimeError("Docker did not return a local image ID")
 print("Local rehearsal image", image, flush=True)
@@ -67,7 +77,7 @@ if sys.argv[1:] == ["--legacy"]:
         for entry in tar:
             if entry.isfile() and entry.name.endswith(".py"):
                 files[entry.name.removeprefix("backend/")] = tar.extractfile(entry).read()
-elif sys.argv[1:] in ([], ["--staging"]):
+else:
     files = {
         "rehearse.sh": here / "accounts.sh", "accounts.py": here / "accounts.py",
         "accounts-init.sql": here / "accounts-init.sql", "materials-fixture.sql": here / "materials-fixture.sql",
@@ -77,16 +87,28 @@ elif sys.argv[1:] in ([], ["--staging"]):
     }
     if sys.argv[1:] == ["--staging"]:
         files["staging.py"] = here / "staging.py"
+    if step3:
+        for name in ("smoke.py", "smoke_guard.py", "smoke_ids.py", "smoke_isolation.py", "smoke_meter.py"):
+            files[name] = here / name
+        files["materials-fixture.sql"] = (
+            b"ALTER TABLE storage.buckets ADD COLUMN allowed_mime_types text[];\n"
+            b"INSERT INTO storage.buckets (id,name,public,file_size_limit,allowed_mime_types) "
+            b"VALUES ('materials','materials',false,4194304,ARRAY['application/pdf']);"
+        )
     for migration in (here.parent / "migrations").glob("*.sql"):
         files["supabase/migrations/" + migration.name] = migration
     for module in (root / "backend/app").rglob("*.py"):
         files[module.relative_to(root / "backend").as_posix()] = module
-else:
-    raise SystemExit("Usage: run.py [--legacy | --staging | --migrations]")
 files["supabase/config.toml"] = here.parent / "config.toml"
 
-subprocess.run(
-    [*docker, "run", "--rm", "-i", "--network=none", "--cap-drop=ALL", "--label=pp0.rehearsal=local",
-     "--security-opt=no-new-privileges", "--platform=linux/amd64", image],
-    input=archive(files), check=True, timeout=180,
-)
+with TemporaryDirectory() if step3 else nullcontext() as config:
+    env = None
+    if step3:
+        # Prevent Docker client settings from injecting inherited proxy credentials.
+        docker.extend(["--config", config])
+        env = {key: os.environ[key] for key in ("SystemRoot", "PATH", "TEMP", "TMP") if key in os.environ}
+    subprocess.run(
+        [*docker, "run", "--pull=never", "--rm", "-i", "--network=none", "--cap-drop=ALL", "--label=pp0.rehearsal=local",
+         "--security-opt=no-new-privileges", "--platform=linux/amd64", image],
+        input=archive(files), check=True, timeout=180, env=env,
+    )
