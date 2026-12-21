@@ -13,9 +13,10 @@ from tempfile import TemporaryDirectory
 here = Path(__file__).resolve().parent
 root = here.parents[1]
 docker = ["docker", "--context", "desktop-linux"]
-step3 = sys.argv[1:] == ["--step3"]
-if sys.argv[1:] not in ([], ["--staging"], ["--legacy"], ["--migrations"], ["--step3"]):
-    raise SystemExit("Usage: run.py [--legacy | --staging | --migrations | --step3]")
+step3b = sys.argv[1:] == ["--step3b-offline"]
+step3 = step3b or sys.argv[1:] == ["--step3"]
+if not step3 and sys.argv[1:] not in ([], ["--staging"], ["--legacy"], ["--migrations"]):
+    raise SystemExit("Usage: run.py [--legacy | --staging | --migrations | --step3 | --step3b-offline]")
 
 
 def archive(files: dict[str, Path | bytes]) -> bytes:
@@ -90,6 +91,11 @@ else:
     if step3:
         for name in ("smoke.py", "smoke_guard.py", "smoke_ids.py", "smoke_isolation.py", "smoke_meter.py"):
             files[name] = here / name
+        if step3b:
+            for name in ("managed_guard.py", "managed_backend.py", "managed_data.py", "managed_meter.py",
+                         "managed_smoke.py", "offline_gateway.py"):
+                files[name] = here.parent / "staging" / name
+            files["smoke.py"] = here.parent / "staging" / "offline_smoke.py"
         files["materials-fixture.sql"] = (
             b"ALTER TABLE storage.buckets ADD COLUMN allowed_mime_types text[];\n"
             b"INSERT INTO storage.buckets (id,name,public,file_size_limit,allowed_mime_types) "
