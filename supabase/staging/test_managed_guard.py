@@ -102,7 +102,7 @@ def receipt():
         "plan": "free",
         "pooler": guard.POOL,
         "jwt_seconds": 3600,
-        "migrations": ["20261218000000", "20261220000000"],
+        "migrations": ["20261218000000", "20261220000000", "20261221201123"],
         "free_capacity_with_cleanup": True,
         "no_billable_overages": True,
         "exclusive_window": True,
@@ -110,6 +110,7 @@ def receipt():
         "anonymous_disabled": True,
         "private_schemas_hidden": True,
         "owner_policies_verified": True,
+        "direct_material_reads_disabled": True,
         "no_external_hooks": True,
     }
 
@@ -119,6 +120,8 @@ def test_gate():
     for k in receipt():
         with pytest.raises(RuntimeError):
             guard.check_receipt({**receipt(), k: False}, NOW)
+    with pytest.raises(RuntimeError):
+        guard.check_receipt({**receipt(), "migrations": receipt()["migrations"][:-1]}, NOW)
     for now in (NOW - 1, NOW + 301, 86300):
         with pytest.raises(RuntimeError):
             guard.check_receipt({**receipt(), "checked_at": min(NOW, now) if now == 86300 else NOW}, now)

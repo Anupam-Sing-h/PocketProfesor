@@ -195,8 +195,8 @@ def list_objects(remote, auth, prefix=""):
     return [item["name"] for item in expect(response, 200, "Storage list").json()]
 
 
-def download(remote, auth, user):
-    response = expect(remote.get(storage_path(NAMES[user]), headers=auth), 200, "Owner PDF download")
+def verify_pdf(remote, user):
+    response = expect(remote.get(storage_path(NAMES[user]), headers=ADMIN), 200, "Privileged fixture PDF readback")
     assert response.headers["Content-Type"] == "application/pdf"
     assert sha256(response.content).hexdigest() == DIGESTS[user], "PDF digest mismatch"
 
@@ -288,31 +288,27 @@ def row_isolation(client, remote, label, auth, other_auth, user, other):
 
 
 def storage_isolation(remote, auth, other_auth, user, other):
-    download(remote, auth, user)
-    for barred in (other_auth, {}):
+    verify_pdf(remote, user)
+    for barred in (auth, other_auth, {}):
         deny_download(remote.get(storage_path(NAMES[user]), headers=barred), "Private PDF read")
         sign = remote.post(f"{STORAGE}/sign/{BUCKET}/{NAMES[user]}", headers=barred, json={"expiresIn": 60})
         deny_download(sign, "Private signed URL")
     deny_download(remote.get(f"{STORAGE}/public/{BUCKET}/{NAMES[user]}"), "Public PDF read")
-    signed = remote.post(f"{STORAGE}/sign/{BUCKET}/{NAMES[user]}", headers=auth, json={"expiresIn": 60})
-    link = expect(signed, 200, "Owner signed URL control").json()["signedURL"]
-    signed_pdf = expect(remote.get(link), 200, "Owner signed PDF control")
-    assert sha256(signed_pdf.content).hexdigest() == DIGESTS[user]
-    assert list_objects(remote, auth) == [NAMES[user]]
+    assert list_objects(remote, auth) == []
     assert list_objects(remote, auth, f"{other}/") == []
     assert list_objects(remote, {}) == []
     replacement = pdf("Attempted replacement")
     mime = {**auth, "Content-Type": "application/pdf"}
-    for target, owner in ((user, auth), (other, other_auth)):
+    for target in (user, other):
         fresh = f"{target}/{CONTENT[target]}/extra.pdf"
         added = remote.post(storage_path(fresh), headers=mime, content=replacement)
         expect(added, 403, "Direct PDF creation")
-        deny_download(remote.get(storage_path(fresh), headers=owner), "Read back PDF creation")
+        deny_download(remote.get(storage_path(fresh), headers=ADMIN), "Read back PDF creation")
         for method in ("PUT", "DELETE"):
             write = remote.request(method, storage_path(NAMES[target]), headers=mime,
                                    content=replacement if method == "PUT" else None)
             assert write.status_code in (403, 404), f"Direct PDF {method} returned {write.status_code}"
-            download(remote, owner, target)
+            verify_pdf(remote, target)
     assert list_objects(remote, ADMIN) == sorted(NAMES.values()), "Unexpected Storage object names"
 
 
@@ -330,18 +326,18 @@ def exercise(client, proxy, a, b):
         for label, auth, peer, user, other in (("A", a, b, USER_A, USER_B), ("B", b, a, USER_B, USER_A)):
             row_isolation(client, remote, label, auth, peer, user, other)
             storage_isolation(remote, auth, peer, user, other)
-            print(f"Account {label}: own lesson and PDF matched. Foreign reads, signed URLs and writes were denied.")
+            print(f"Account {label}: owner lesson and privileged PDF verified. Direct PDF access denied.")
     print("Local Storage: both PDF digests matched after attempted writes. Public and anonymous reads returned no bytes.")
 
 
 def finish(client, proxy, a, b):
     with transport() as remote:
-        download(remote, a, USER_A)
         expect(client.delete(f"/contents/{CONTENT[USER_A]}", headers=a), 200, "Remove A parent")
         expect(client.get(f"/contents/{CONTENT[USER_A]}", headers=a), 404, "Read back A parent deletion")
         assert list_objects(remote, ADMIN) == sorted(NAMES.values()), "Fixture metadata changed when parent was removed"
         deny_download(remote.get(storage_path(NAMES[USER_A]), headers=a), "Removed parent PDF")
-        download(remote, b, USER_B)
+        verify_pdf(remote, USER_A)
+        verify_pdf(remote, USER_B)
         old_a = a.copy()
         logout = "/auth/v1/logout?scope=local"
         expect(remote.post(logout, headers=a), 204, "A signs out")
@@ -371,6 +367,6 @@ def finish(client, proxy, a, b):
         for table in ("auth.users", "public.contents", "public.study_versions", "storage.objects"):
             assert conn.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,), f"Cleanup left rows in {table}"
     Gateway.links.clear()
-    print("Parent removal hid A's PDF while B's remained readable.")
+    print("Direct PDF access remained denied after parent removal. Both privileged readbacks matched.")
     print("Both synthetic clients cleared their bearer. A's old bearer returned 401 after simulated expiry.")
     print("Local cleanup confirmed no fixture users, lessons, versions or Storage objects remained.")

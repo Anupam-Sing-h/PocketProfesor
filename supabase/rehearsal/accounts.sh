@@ -26,11 +26,11 @@ psql -XAtq -v ON_ERROR_STOP=1 <<'SQL' | grep -qx t
 SELECT NOT EXISTS (SELECT FROM public.contents) AND NOT EXISTS (SELECT FROM storage.objects)
    AND NOT EXISTS (SELECT FROM auth.users)
    AND NOT EXISTS (SELECT FROM storage.buckets)
-   AND (SELECT array_agg(version ORDER BY version) = ARRAY['20261218000000','20261220000000']
+   AND (SELECT array_agg(version ORDER BY version) = ARRAY['20261218000000','20261220000000','20261221201123']
         FROM supabase_migrations.schema_migrations);
 SQL
 psql -Xq -v ON_ERROR_STOP=1 -f materials-fixture.sql
-echo 'Fresh CLI reset: both Phase 2 migration versions recorded; private bucket supplied by local fixture'
+echo 'Fresh CLI reset recorded all Phase 2 migrations; the fixture supplied the private bucket'
 createdb rollback_check
 pg_restore --exit-on-error --single-transaction -d rollback_check before.dump
 psql -XAtq -d rollback_check -v ON_ERROR_STOP=1 <<'SQL' | grep -qx t

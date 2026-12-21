@@ -55,7 +55,7 @@ def check_receipt(receipt, now):
         and receipt["plan"] == "free"
         and receipt["pooler"] == POOL
         and receipt["jwt_seconds"] == 3600
-        and receipt["migrations"] == ["20261218000000", "20261220000000"]
+        and receipt["migrations"] == ["20261218000000", "20261220000000", "20261221201123"]
     )
     for gate in (
         "free_capacity_with_cleanup",
@@ -65,6 +65,7 @@ def check_receipt(receipt, now):
         "anonymous_disabled",
         "private_schemas_hidden",
         "owner_policies_verified",
+        "direct_material_reads_disabled",
         "no_external_hooks",
     ):
         require(receipt[gate] is True)

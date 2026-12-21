@@ -3,12 +3,11 @@ INSERT INTO storage.objects VALUES ('materials','10000000-0000-4000-8000-0000000
 INSERT INTO storage.objects VALUES ('materials','10000000-0000-4000-8000-000000000002/10000000-0000-4000-8000-000000000002/b.pdf');
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000000001"}';
-DO $$ BEGIN ASSERT (SELECT count(*) FROM storage.objects WHERE name LIKE '%/a.pdf') = 1; END $$;
+DO $$ BEGIN ASSERT NOT EXISTS (SELECT FROM storage.objects); END $$;
 SET LOCAL request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000000002"}';
 DO $$
 BEGIN
-    ASSERT (SELECT count(*) FROM storage.objects) = 1;
-    ASSERT NOT EXISTS (SELECT FROM storage.objects WHERE name LIKE '%/a.pdf');
+    ASSERT NOT EXISTS (SELECT FROM storage.objects);
     BEGIN
         INSERT INTO storage.objects VALUES ('materials','10000000-0000-4000-8000-000000000002/10000000-0000-4000-8000-000000000002/new.pdf');
         RAISE EXCEPTION 'unreserved upload accepted';
@@ -36,4 +35,4 @@ BEGIN
     ASSERT (SELECT count(*) FROM public.contents WHERE status='ready') >= 2;
 END $$;
 COMMIT;
-\echo Storage metadata RLS passed. SQL confirmed two objects, two active quizzes and two attempts.
+\echo Direct Storage metadata access denied. Privileged SQL confirmed two objects, two active quizzes and two attempts.

@@ -1,6 +1,6 @@
 # Phase 2 local account isolation
 
-Use synthetic data only. Keep production paused, billing disabled and the legacy project disconnected. Start with a fresh Supabase project. Apply the account migration followed by the usage migration in `supabase/migrations`. The guarded SQL under `supabase/legacy` belongs to a separate recovery exercise. Never map legacy rows to new accounts.
+Use synthetic data only. Keep production paused, billing disabled and the legacy project disconnected. Start with a fresh Supabase project. Apply the account, usage and materials access migrations in order in `supabase/migrations`. The guarded SQL under `supabase/legacy` belongs to a separate recovery exercise. Never map legacy rows to new accounts.
 
 Hosted staging bucket setup requires separate approval after the migrations are verified. Run `backend/.venv/Scripts/python.exe -B supabase/staging/create_materials_bucket.py --apply` with the staging secret key supplied as `SUPABASE_STAGING_STORAGE_KEY` in the operator's process environment. The command targets only `pocketprofessor-staging`. It creates or verifies a private, PDF-only `materials` bucket with a 4 MiB limit through the Storage API. An existing bucket with different settings stops the command. Read back the settings before using the bucket. During rollback, keep the bucket private and use the Storage API to remove any approved synthetic objects before removing the empty bucket.
 
@@ -12,7 +12,9 @@ FastAPI asks Auth for the current user before parsing the body of a matched acco
 
 Expiry and 401 clear the private view. Sign-out clears the current tab immediately and requests local session termination at Auth. Other tabs have independent sessions. A copied access token can remain valid until expiry. Use short token lifetimes. The browser never silently refreshes.
 
-All application tables require a user ID. Composite foreign keys bind children to the same owner and parent. Grading and activation check the caller before writing. The private materials bucket permits reads only at an owned account/content/file path with a live parent. Direct uploads, changes and deletions are disabled. The current ingestion paths do not persist original files. Keep object writes disabled until a metered upload path is separately qualified.
+All application tables require a user ID. Composite foreign keys bind children to the same owner and parent. Grading and activation check the caller before writing. The current ingestion paths save extracted material without persisting original PDFs. The private `materials` bucket denies direct user downloads, listing and signing, even for the lesson owner. Direct user writes remain disabled. The separate setup credential is used for staging fixture setup and cleanup.
+
+Step 3D.2 found that managed Storage could serve a cached owner PDF after the lesson was deleted. Keep direct user access disabled until a download path can check live lesson ownership for each request and prevent shared or client caching. Applying the policy at the origin cannot revoke bytes a client already received or invalidate previously issued links and cached responses. Review those separately before a hosted rollout. [Supabase guidance on cached private assets](https://supabase.com/kb/troubleshooting/storage-private-bucket-files-still-accessible-after-remove-access-or-logout)
 
 FastAPI handles the local video route so admission happens before caption retrieval. The Next transcript adapter remains in `frontend/src/lib/youtube-transcript.ts` for comparison on an approved host. No hosted path is qualified. Never inject a personal YouTube session.
 

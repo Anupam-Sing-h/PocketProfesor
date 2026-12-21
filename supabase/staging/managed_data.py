@@ -4,7 +4,6 @@ import time
 from contextlib import contextmanager
 from hashlib import sha256
 from secrets import token_urlsafe
-from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
 import fitz
@@ -215,46 +214,38 @@ def get_pdf(remote, headers, name):
     return remote.get(f"{OBJECT}/{BUCKET}/{name}", headers=headers)
 
 
-def download(remote, session):
-    response = expect(get_pdf(remote, auth(session), path(session)), (200,), "Owner PDF download")
+def verify_pdf(admin, session):
+    response = expect(get_pdf(admin, {}, path(session)), (200,), "Privileged fixture PDF readback")
     require(
         response.headers.get("Content-Type", "").split(";", 1)[0] == "application/pdf"
         and sha256(response.content).hexdigest() == session["digest"],
-        "Owner PDF did not match the fixture.",
+        "Stored PDF did not match the fixture.",
     )
 
 
-def storage_isolation(remote, session, other):
+def storage_isolation(remote, admin, session, other):
     owner = auth(session)
     name = path(session)
-    download(remote, session)
+    verify_pdf(admin, session)
     sign = f"{OBJECT}/sign/{BUCKET}/{name}"
-    for headers in (auth(other), {}):
-        storage_failure(get_pdf(remote, headers, name), {"401", "403", "404"}, "Foreign PDF read")
+    for headers in (owner, auth(other), {}):
+        storage_failure(get_pdf(remote, headers, name), {"401", "403", "404"}, "Direct PDF read")
+        response = remote.get(f"{OBJECT}/authenticated/{BUCKET}/{name}", headers=headers)
+        storage_failure(response, {"401", "403", "404"}, "Authenticated PDF endpoint")
         response = remote.post(sign, headers=headers, json={"expiresIn": 30})
-        storage_failure(response, {"401", "403", "404"}, "Foreign PDF signing")
+        storage_failure(response, {"401", "403", "404"}, "Direct PDF signing")
     request = remote.build_request("GET", f"{OBJECT}/public/{BUCKET}/{name}")
     for header in ("apikey", "authorization", "cookie"):
         request.headers.pop(header, None)
     public = remote.send(request)
     storage_failure(public, {"401", "403", "404"}, "Public PDF read")
-    response = remote.post(sign, headers=owner, json={"expiresIn": 30})
-    link = urlsplit(payload(expect(response, (200,), "Owner PDF signing"))["signedURL"])
-    origin = urlsplit(str(remote.base_url))
-    require(
-        (link.scheme, link.netloc) in (("", ""), (origin.scheme, origin.netloc))
-        and not link.fragment
-        and link.path in (sign, sign.removeprefix("/storage/v1"))
-        and bool(parse_qs(link.query).get("token")),
-        "Owner signed link differed from the fixture path.",
-    )
-
     prefix = name.rsplit("/", 1)[0]
     other_prefix = path(other).rsplit("/", 1)[0]
-    require(object_names(remote, owner, prefix) == ["lesson.pdf"], "Owner Storage list differed from the fixture.")
     require(
-        object_names(remote, owner, other_prefix) == [] and object_names(remote, {}, prefix) == [],
-        "Storage list returned a private object to the wrong identity.",
+        object_names(remote, owner, prefix) == []
+        and object_names(remote, owner, other_prefix) == []
+        and object_names(remote, {}, prefix) == [],
+        "Storage list exposed a fixture to a user or anonymous client.",
     )
 
     replacement = pdf("replacement probe")
@@ -266,7 +257,7 @@ def storage_isolation(remote, session, other):
         storage_failure(get_pdf(remote, auth(target), fresh), {"401", "403", "404"}, "New PDF absence")
         updated = remote.put(f"{OBJECT}/{BUCKET}/{path(target)}", headers=headers, content=replacement)
         storage_failure(updated, {"401", "403", "404"}, "Direct PDF overwrite")
-        download(remote, target)
+        verify_pdf(admin, target)
         deleted = remote.request("DELETE", f"{OBJECT}/{BUCKET}", headers=owner, json={"prefixes": [path(target)]})
         if deleted.status_code in (200, 204):
             require(
@@ -274,7 +265,7 @@ def storage_isolation(remote, session, other):
             )
         else:
             storage_failure(deleted, {"401", "403", "404"}, "Direct PDF deletion")
-        download(remote, target)
+        verify_pdf(admin, target)
 
 
 def delete_lesson(remote, client, proxy, session):
@@ -297,13 +288,11 @@ def sign_out(remote, client, proxy, session):
 
 def finish(remote, admin, client, proxy, sessions, verify_expiry):
     first, second = sessions
-    download(remote, first)
     delete_lesson(remote, client, proxy, first)
     response = get_pdf(remote, auth(first), path(first))
     storage_failure(response, {"401", "403", "404"}, "Removed parent PDF read")
-    retained = expect(get_pdf(admin, {}, path(first)), (200,), "Privileged PDF read after parent deletion")
-    require(sha256(retained.content).hexdigest() == first["digest"], "Parent deletion changed the stored PDF.")
-    download(remote, second)
+    verify_pdf(admin, first)
+    verify_pdf(admin, second)
     old_bearer = first["bearer"]
     sign_out(remote, client, proxy, first)
     expect(
@@ -430,8 +419,8 @@ def fixtures(remote, admin, client, proxy, begin_cleanup, verify_expiry, read_ex
         expect(client.get("/contents", headers=auth(sessions[0])), (403,), "Direct FastAPI access")
         for session, other in (sessions, sessions[::-1]):
             row_isolation(remote, client, proxy, session, other)
-            storage_isolation(remote, session, other)
-            print(f"Fixture {session['label']} owner readbacks matched and foreign access was denied.")
+            storage_isolation(remote, admin, session, other)
+            print(f"Fixture {session['label']}: owner lesson and privileged PDF verified. Direct PDF access denied.")
         for session in sessions:
             require(
                 object_names(admin, {}, path(session).rsplit("/", 1)[0]) == ["lesson.pdf"],

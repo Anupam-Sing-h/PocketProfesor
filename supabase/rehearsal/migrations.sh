@@ -68,6 +68,41 @@ SELECT EXISTS (SELECT FROM study_usage.daily_usage WHERE owner = 'synthetic' AND
 SQL
 echo 'Restricted login committed a ledger row via SET LOCAL ROLE; administrator read it back'
 
+psql -Xq -v ON_ERROR_STOP=1 <<'SQL'
+INSERT INTO storage.objects (bucket_id, name)
+SELECT 'materials', owner_id::text || '/' || id::text || '/lesson.pdf'
+FROM public.contents WHERE title = 'Before meter';
+SQL
+psql -Xq -v ON_ERROR_STOP=1 -f supabase/migrations/20261221201123_disable_direct_material_reads.sql
+psql -Xq -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000000001"}';
+DO $$ BEGIN
+    ASSERT (SELECT count(*) FROM public.contents) = 1, 'Owner lost access to the lesson';
+    ASSERT NOT EXISTS (SELECT FROM storage.objects WHERE bucket_id = 'materials'),
+        'The lesson owner must not be able to read original PDF metadata directly';
+END $$;
+RESET ROLE;
+DO $$ BEGIN
+    ASSERT (SELECT count(*) FROM storage.objects WHERE bucket_id = 'materials') = 1,
+        'The migration changed the stored object';
+    ASSERT (SELECT count(*) FROM study_usage.daily_usage WHERE owner = 'synthetic' AND requests = 1) = 1,
+        'The migration changed the retained meter row';
+END $$;
+-- Exercise the bucket restriction even in the presence of a permissive policy.
+INSERT INTO storage.buckets (id, name, public) VALUES ('read-control', 'read-control', false);
+INSERT INTO storage.objects (bucket_id, name) VALUES ('read-control', 'control.pdf');
+CREATE POLICY rehearsal_broad_read ON storage.objects FOR SELECT TO authenticated USING (true);
+SET LOCAL ROLE authenticated;
+DO $$ BEGIN
+    ASSERT (SELECT array_agg(bucket_id) FROM storage.objects) = ARRAY['read-control'],
+        'The restriction must deny materials even when another policy allows reads';
+END $$;
+ROLLBACK;
+SQL
+echo 'Direct material reads denied with the parent present; privileged fixture and meter rows preserved'
+
 createdb rollback_check
 pg_restore --exit-on-error --single-transaction -d rollback_check before-meter.dump
 psql -XAtq -v ON_ERROR_STOP=1 -d rollback_check <<'SQL' | grep -qx t
