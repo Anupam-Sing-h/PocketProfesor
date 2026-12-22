@@ -22,8 +22,8 @@ try {
     uv sync --frozen
     uv pip check
     if (!$AuditOnly) {
-        uv run --frozen --offline ruff check app tests tools seeded.py ../scripts/dashboard.py
-        uv run --frozen --offline pytest -q
+        uv run --frozen --offline ruff check app tests tools seeded.py ../scripts/dashboard.py ../scripts/check_hosted_staging.py ../scripts/test_check_hosted_staging.py
+        uv run --frozen --offline pytest -q tests ../scripts/test_check_hosted_staging.py
     }
     foreach ($groups in '--no-default-groups','--all-groups') {
         $export = New-TemporaryFile

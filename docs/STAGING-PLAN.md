@@ -63,3 +63,20 @@ The second command exercises the ordinary account, restart and recovery checks. 
 **GO for local synthetic testing only. NO-GO for cloud provisioning, deployment and Phase 3.** The owner confirmed personal use, no linked Render payment method and Google session revocation during the prior preflight. Existing preview credentials overlap production scopes. Never reuse those projects or their variables. Recheck actual remaining allowances and independent access controls before approving any provisioning.
 
 Hosted operation requires a separate reviewed change to pin only newly approved origins, public project identity and TLS-verified database endpoints. Decide how authenticated health checks will work before enabling any traffic. Verify every alias and direct URL, both accounts, managed file access, rollback and replacement under the cost ceiling. Stop on any destination mismatch, external provider attempt, missing counter, unprotected path or uncertain cost. Keep production paused.
+
+## Hosted target preflight
+
+Run the local preflight once dedicated staging resources have been approved. Supply two credential-free JSON documents. Use the approved target record for `--approved` and an independently collected provider readback for `--observed`. Both documents use the same fields. The checker verifies agreement and the checked-out revision. It makes no network calls and does not check the live resources.
+
+```powershell
+backend/.venv/Scripts/python.exe -B scripts/check_hosted_staging.py --approved path/to/approved.json --observed path/to/observed.json
+```
+
+| Section | Fields and expected values |
+|---|---|
+| Root | `revision` is the 40-character Git commit SHA. Include `render`, `vercel`, and `supabase`. |
+| `render` | `workspace_id`, `service_id` and the dedicated service's origin in the form `https://<name>.onrender.com`. `plan` is `free` and `auto_deploy` is `false`. |
+| `vercel` | `team_id`, `project_id` and the complete `origins` array in the form `https://<name>.vercel.app`. `plan` is `hobby` and `protection` is normalized to `all_deployments_vercel_authentication`. |
+| `supabase` | `project_ref` and `api_origin` identify `pocketprofessor-staging`. `meter_host`, `meter_port`, `meter_database`, `meter_user` and `meter_sslmode` identify its session pooler, restricted login and `verify-full` TLS configuration. The document contains no passwords or connection URLs. |
+
+Use provider-generated hostnames with no custom domains, paths, ports, or trailing slashes. The current synthetic profile remains loopback-only. Before approving a hosted build, recheck current allowances and overage behavior, confirm the provider records match the approved target, and verify that every Vercel URL requires authentication. Review any protection exceptions, shared links, inherited settings, and automation bypass grants. A successful local preflight does not grant deployment approval. [Render Free limits](https://render.com/docs/free) · [Vercel deployment protection](https://vercel.com/docs/deployment-protection)
