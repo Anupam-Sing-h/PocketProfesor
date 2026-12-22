@@ -51,6 +51,48 @@ it("overwrites a caller header only on the API hop and strips it from the reply"
     expect(response.headers.has("X-Study-Proxy")).toBe(false);
 });
 
+function useHostedStaging() {
+    vi.stubEnv("APP_MODE", "hosted-staging");
+    vi.stubEnv("NEXT_PUBLIC_APP_MODE", "hosted-staging");
+    vi.stubEnv("VERCEL", "1");
+    vi.stubEnv("VERCEL_PROJECT_ID", "prj_OgG8fO4K8Iv7HhTj6IXQmCM2ueph");
+    vi.stubEnv("VERCEL_PROJECT_PRODUCTION_URL", "pocketprofessor-staging.vercel.app");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://siyqanefdrhjfzrptqrp.supabase.co");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "sb_publishable_fixture");
+    vi.stubEnv("BACKEND_URL", "https://pocketprofessor-staging-api.onrender.com");
+}
+
+it("forwards hosted staging calls only to the pinned API with the server credential", async () => {
+    useHostedStaging();
+    const upstream = vi.fn().mockResolvedValue(Response.json({}));
+    vi.stubGlobal("fetch", upstream);
+    const { GET } = await import("@/app/api/contents/route");
+    const response = await GET(new Request("https://pocketprofessor-staging.vercel.app/api/contents", { headers }));
+    expect(response.status).toBe(200);
+    expect(upstream.mock.calls[0][0]).toBe("https://pocketprofessor-staging-api.onrender.com/contents");
+    expect(upstream.mock.calls[0][1].headers.get("X-Study-Proxy") === secret).toBe(true);
+    const { synthetic, pdfMiB } = await import("@/lib/profile");
+    expect(synthetic).toBe(true);
+    expect(pdfMiB).toBe(4);
+});
+
+it.each([
+    ["VERCEL", ""], ["VERCEL_PROJECT_ID", "prj_wrong"],
+    ["VERCEL_PROJECT_PRODUCTION_URL", "another.vercel.app"],
+    ["BACKEND_URL", "https://other.onrender.com"],
+    ["NEXT_PUBLIC_SUPABASE_URL", "https://other.supabase.co"],
+    ["NEXT_PUBLIC_SUPABASE_ANON_KEY", "sb_secret_example"],
+    ["NODE_TLS_REJECT_UNAUTHORIZED", "0"], ["VERCEL_AUTOMATION_BYPASS_SECRET", "fixture"],
+])("blocks hosted requests before forwarding credentials when %s changes", async (name, value) => {
+    useHostedStaging();
+    vi.stubEnv(name, value);
+    const upstream = vi.fn();
+    vi.stubGlobal("fetch", upstream);
+    const { GET } = await import("@/app/api/contents/route");
+    expect((await GET(new Request("https://pocketprofessor-staging.vercel.app/api/contents", { headers }))).status).toBe(503);
+    expect(upstream).not.toHaveBeenCalled();
+});
+
 it("refuses external video and applies the lower configured PDF cap", async () => {
     vi.stubEnv("NEXT_PUBLIC_STAGING_PDF_MIB", "2");
     const upstream = vi.fn().mockResolvedValue(Response.json({ id: "a", role: "authenticated" }));

@@ -28,7 +28,7 @@ export default function config(phase: string): NextConfig {
             source: "/:path*",
             headers: [{
                 key: "Content-Security-Policy",
-                value: "img-src 'self' data:; connect-src 'self' http://127.0.0.1:55431; frame-src 'none'; media-src 'none'",
+                value: `img-src 'self' data:; connect-src 'self' ${publicSettings[2]}; frame-src 'none'; media-src 'none'`,
             }],
         }] : [],
     };

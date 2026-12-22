@@ -1,9 +1,18 @@
 import secrets
 
 import pytest
+from psycopg.conninfo import conninfo_to_dict
 from pydantic import ValidationError
 
-from app.config import Settings
+from app.config import (
+    HOSTED_FRONTEND_ORIGIN,
+    HOSTED_METER,
+    HOSTED_METER_CA,
+    HOSTED_RENDER_ORIGIN,
+    HOSTED_RENDER_SERVICE,
+    HOSTED_SUPABASE_ORIGIN,
+    Settings,
+)
 from app.services.synthetic import SyntheticModels
 
 
@@ -50,6 +59,58 @@ def test_connection_overrides_and_hosted_markers_fail_closed(profile, monkeypatc
     monkeypatch.setenv(name, "unexpected")
     with pytest.raises(ValidationError):
         Settings(**profile)
+
+
+@pytest.fixture
+def hosted_profile(profile, monkeypatch):
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setenv("RENDER_SERVICE_ID", HOSTED_RENDER_SERVICE)
+    monkeypatch.setenv("RENDER_EXTERNAL_URL", HOSTED_RENDER_ORIGIN)
+    monkeypatch.setenv("USAGE_USER_DAILY_REQUESTS", "1")
+    monkeypatch.setenv("USAGE_GLOBAL_DAILY_REQUESTS", "2")
+    return {
+        **profile,
+        "app_mode": "hosted-staging",
+        "supabase_url": HOSTED_SUPABASE_ORIGIN,
+        "frontend_url": HOSTED_FRONTEND_ORIGIN,
+        "supabase_anon_key": "sb_publishable_fixture",
+        "usage_database_url": (
+            f"postgresql://{HOSTED_METER['user']}:fixture-password"
+            f"@{HOSTED_METER['host']}:5432/postgres?sslmode=verify-full"
+        ),
+    }
+
+
+def test_hosted_profile_pins_tls_and_synthetic_mode(hosted_profile):
+    hosted_profile["usage_database_url"] += "&sslrootcert=unused&connect_timeout=10"
+    config = Settings(**hosted_profile)
+    options = conninfo_to_dict(config.usage_database_url.get_secret_value())
+    assert config.synthetic and config.pdf_mib == 4
+    assert {key: options[key] for key in HOSTED_METER} == HOSTED_METER
+    assert options["sslrootcert"] == str(HOSTED_METER_CA)
+    assert options["gssencmode"] == "disable"
+
+
+@pytest.mark.parametrize("name,value", [
+    ("RENDER", ""), ("RENDER_SERVICE_ID", "srv-other"), ("RENDER_EXTERNAL_URL", "https://other.onrender.com"),
+    ("VERCEL", "1"), ("PGSSLMODE", "disable"), ("SSLKEYLOGFILE", "tls.log"),
+    ("USAGE_USER_DAILY_REQUESTS", "80"), ("USAGE_GLOBAL_DAILY_REQUESTS", ""),
+])
+def test_hosted_profile_rejects_other_hosts_and_environment_overrides(hosted_profile, monkeypatch, name, value):
+    monkeypatch.setenv(name, value)
+    with pytest.raises(ValidationError):
+        Settings(**hosted_profile)
+
+
+@pytest.mark.parametrize("old,new", [
+    ("verify-full", "require"), (":5432/", ":6543/"), ("api_meter.", "postgres."),
+    ("verify-full", "verify-full&hostaddr=127.0.0.1"), ("verify-full", "verify-full&gssencmode=prefer"),
+])
+def test_hosted_profile_rejects_wrong_meter_destinations(hosted_profile, old, new):
+    hosted_profile["usage_database_url"] = hosted_profile["usage_database_url"].replace(old, new)
+    with pytest.raises(ValidationError) as error:
+        Settings(**hosted_profile)
+    assert "fixture-password" not in str(error.value)
 
 
 def test_deterministic_embeddings_count_batches():

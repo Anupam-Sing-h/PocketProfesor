@@ -1,0 +1,8 @@
+**
+!Dockerfile.staging
+!pyproject.toml
+!uv.lock
+!app/
+!app/**/
+!app/**/*.py
+!app/staging-meter-ca.crt
