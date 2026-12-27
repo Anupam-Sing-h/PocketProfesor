@@ -55,7 +55,9 @@ def check_receipt(receipt, now):
         and receipt["plan"] == "free"
         and receipt["pooler"] == POOL
         and receipt["jwt_seconds"] == 3600
-        and receipt["migrations"] == ["20261218000000", "20261220000000", "20261221201123"]
+        and receipt["migrations"] == [
+            "20261218000000", "20261220000000", "20261221201123", "20261226145500", "20261227143000",
+        ]
     )
     for gate in (
         "free_capacity_with_cleanup",

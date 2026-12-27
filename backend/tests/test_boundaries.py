@@ -3,16 +3,19 @@ import json
 import threading
 import time
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import fitz
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from app import usage
+from app.access import protect
 from app.config import settings
 from app.main import app
 from app.routers import chat, content, quiz
-from app.services import youtube_service
+from app.services import pdf_service, youtube_service
 from app.usage import meter_ready
 from tests.conftest import FakeSupabase
 
@@ -21,6 +24,23 @@ pytestmark = pytest.mark.usefixtures("offline_routes")
 VIDEO_URL = "https://youtu.be/dQw4w9WgXcQ"
 CHAT = {"request_id": "11111111-1111-4111-b111-111111111111", "content_id": "synthetic", "message": "A question", "session_id": "session"}
 INTERNAL = "synthetic private provider detail"
+PDF_HEADERS = {"Idempotency-Key": "11111111-1111-4111-b111-111111111111"}
+
+
+@pytest.fixture
+def pdf_admission(offline_routes, monkeypatch):
+    previous = app.dependency_overrides.pop(protect)
+    reservation = usage.Reservation(
+        owner="offline", path=usage.PDF_PATH, request_id=PDF_HEADERS["Idempotency-Key"],
+        pdf_job={"content_id": "fixture", "title": "Processing PDF...", "status": "processing"},
+    )
+    begin = Mock(return_value=reservation)
+    monkeypatch.setattr(usage, "_admit", begin)
+    monkeypatch.setattr(usage, "_finish", lambda *_: None)
+    try:
+        yield begin
+    finally:
+        app.dependency_overrides[protect] = previous
 
 
 def transcript_payload(text):
@@ -98,21 +118,21 @@ def test_chat_limit_precedes_retrieval(client, monkeypatch):
     assert response.json()["error_code"] == "chat_too_long"
 
 
-def test_pdf_file_limit_precedes_parsing(client, monkeypatch):
-    monkeypatch.setattr(content.pdf_service, "validate_pdf", unexpected_work)
-    response = client.post("/process-pdf", files={"file": ("book.pdf", b"x" * (20 * 1024**2 + 1))})
+def test_pdf_file_limit_precedes_parsing(client, pdf_admission, monkeypatch):
+    monkeypatch.setattr(pdf_service, "validate_pdf", unexpected_work)
+    response = client.post("/process-pdf", headers=PDF_HEADERS,
+                           files={"file": ("book.pdf", b"x" * (20 * 1024**2 + 1))})
     assert response.status_code == 413
     assert response.json()["error_code"] == "pdf_too_large"
+    pdf_admission.assert_not_called()
 
 
-def test_pdf_page_limit_precedes_background_processing(client, monkeypatch):
+def test_pdf_page_limit_precedes_background_processing(client, pdf_admission, monkeypatch):
     processed = []
 
     async def process(content_id, _file_bytes, _filename):
         processed.append(content_id)
 
-    db = FakeSupabase()
-    monkeypatch.setattr(content, "supabase", db)
     monkeypatch.setattr(content, "process_pdf_task", process)
     with fitz.open() as document:
         for _ in range(200):
@@ -121,17 +141,17 @@ def test_pdf_page_limit_precedes_background_processing(client, monkeypatch):
         document.new_page()
         too_many_pages = document.tobytes()
 
-    accepted = client.post("/process-pdf", files={"file": ("book.pdf", supported_pdf)})
-    rejected = client.post("/process-pdf", files={"file": ("book.pdf", too_many_pages)})
+    accepted = client.post("/process-pdf", headers=PDF_HEADERS, files={"file": ("book.pdf", supported_pdf)})
+    rejected = client.post("/process-pdf", headers=PDF_HEADERS, files={"file": ("book.pdf", too_many_pages)})
 
     assert accepted.status_code == 200
     assert rejected.status_code == 413
     assert rejected.json() == {"detail": "PDF exceeds 200 pages.", "error_code": "pdf_too_large"}
     assert processed == [accepted.json()["content_id"]]
-    assert [row["id"] for row in db.rows["contents"]] == processed
+    pdf_admission.assert_called_once()
 
 
-def test_overlapping_uploads_keep_pdf_validation_and_extraction_on_one_thread(monkeypatch):
+def test_overlapping_uploads_keep_pdf_validation_and_extraction_on_one_thread(pdf_admission, monkeypatch):
     threads = set()
     results = []
 
@@ -145,17 +165,16 @@ def test_overlapping_uploads_keep_pdf_validation_and_extraction_on_one_thread(mo
             pass
 
     async def extract(_id, data, filename):
-        result = await content.pdf_service.extract_pdf_text(data, filename)
+        result = await pdf_service.extract_pdf_text(data, filename)
         results.append(result["full_text"])
 
     monkeypatch.setattr(fitz, "open", lambda **_kwargs: Document())
-    monkeypatch.setattr(content, "supabase", FakeSupabase())
     monkeypatch.setattr(content, "process_pdf_task", extract)
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
             return await asyncio.gather(*(
-                client.post("/process-pdf", files={"file": ("sample.pdf", b"fixture")})
+                client.post("/process-pdf", headers=PDF_HEADERS, files={"file": ("sample.pdf", b"fixture")})
                 for _ in range(4)
             ))
 
@@ -165,7 +184,7 @@ def test_overlapping_uploads_keep_pdf_validation_and_extraction_on_one_thread(mo
 
 
 def test_multipart_length_rejected_before_reading_body(client, monkeypatch):
-    monkeypatch.setattr(content.pdf_service, "validate_pdf", unexpected_work)
+    monkeypatch.setattr(pdf_service, "validate_pdf", unexpected_work)
     response = client.post("/process-pdf", headers={"Content-Length": str(21 * 1024**2)})
     assert response.status_code == 413
     assert response.json()["error_code"] == "request_too_large"

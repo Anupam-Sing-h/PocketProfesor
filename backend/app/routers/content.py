@@ -1,12 +1,12 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, File, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, Request, UploadFile
 
 from app.config import settings
 from app.database import AccountRoute, supabase
 from app.errors import PublicError, log_failure
-from app.limits import PDF_MAX_BYTES, check_transcript_size
+from app.limits import check_transcript_size
 from app.models.schemas import (
     ContentListResponse,
     ContentResponse,
@@ -17,11 +17,12 @@ from app.models.schemas import (
 from app.services import (
     chunking_service,
     embedding_service,
-    pdf_service,
+    pdf_ingestion,
     vector_store,
     youtube_service,
 )
 from app.services.ai_service import translate_text
+from app.usage import pdf_reservation
 
 router = APIRouter(route_class=AccountRoute)
 
@@ -55,18 +56,13 @@ async def process_video_task(content_id: str, url: str):
 async def process_pdf_task(content_id: str, file_bytes: bytes, filename: str):
     """Process an uploaded PDF in the background."""
     try:
-        data = await pdf_service.extract_pdf_text(file_bytes, filename)
-        supabase.table("contents").update({
-            "title": data["title"],
-            "raw_text": data["full_text"],
-            "page_count": data["page_count"],
-        }).eq("id", content_id).execute()
-        chunks = chunking_service.chunk_text_with_pages(data["pages"])
-        embeddings = await embedding_service.generate_embeddings_batch([c["chunk_text"] for c in chunks])
-        await vector_store.store_chunks(content_id, chunks, embeddings)
-        supabase.table("contents").update({"status": "ready"}).eq("id", content_id).execute()
+        await pdf_ingestion.process(content_id, file_bytes, filename)
     except Exception as exc:
-        mark_processing_failed(content_id, exc)
+        log_failure("PDF processing", exc)
+        try:
+            await pdf_ingestion.write_checkpoint("fail")
+        except Exception as status_error:
+            log_failure("Recording PDF processing failure", status_error)
 
 
 @router.post("/process-video", response_model=ProcessVideoResponse)
@@ -134,25 +130,21 @@ async def process_video_with_transcript(
 
 
 @router.post("/process-pdf", response_model=ProcessVideoResponse)
-async def process_pdf(background_tasks: BackgroundTasks, file: Annotated[UploadFile, File()]):
+async def process_pdf(request: Request, background_tasks: BackgroundTasks, file: Annotated[UploadFile, File()]):
     """Process an uploaded PDF file."""
-    file_bytes = await file.read(PDF_MAX_BYTES + 1)
-    if len(file_bytes) > PDF_MAX_BYTES:
-        raise PublicError(413, f"PDF exceeds {settings.pdf_mib} MiB.", code="pdf_too_large")
-    filename = file.filename or ""
-    await pdf_service.validate_pdf(file_bytes, filename)
-
-    content_id = str(uuid.uuid4())
-    title = "Processing PDF..."
-    supabase.table("contents").insert({
-        "id": content_id,
-        "title": title,
-        "source_type": "pdf",
-        "status": "processing",
-        "raw_text": "",
-    }).execute()
-    background_tasks.add_task(process_pdf_task, content_id, file_bytes, filename)
-    return {"content_id": content_id, "title": title, "status": "processing"}
+    # The request dependency validates this file before it atomically reserves the job.
+    file_bytes, filename = request.scope["pdf_upload"]
+    reservation = pdf_reservation()
+    job = reservation.pdf_job
+    if job is None:
+        raise RuntimeError("The PDF upload has no reserved job")
+    if job["status"] == "ready":
+        reservation.pdf_ready = True
+        return job
+    if reservation.replay:
+        raise PublicError(409, "The completed PDF is no longer available.")
+    background_tasks.add_task(process_pdf_task, job["content_id"], file_bytes, filename)
+    return {**job, "status": "processing"}
 
 
 @router.get("/contents", response_model=ContentListResponse)

@@ -68,6 +68,7 @@ class HostedStagingPreflightTest(unittest.TestCase):
                 str(observed or self.observed),
             ],
             cwd=self.directory,
+            check=False,
             capture_output=True,
             text=True,
             timeout=10,

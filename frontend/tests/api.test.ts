@@ -3,6 +3,17 @@ import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { fixtureToken, installFixtureSession } from "./session-fixture";
 
+const lesson = "11111111-1111-1111-1111-111111111111";
+const copy = "22222222-2222-2222-2222-222222222222";
+
+function samplePdf(text = "synthetic content", name = "synthetic.pdf") {
+    return new File([text], name, { type: "application/pdf" });
+}
+
+function pdfAccepted(contentId = lesson) {
+    return Response.json({ content_id: contentId, title: "Synthetic", status: "processing" });
+}
+
 beforeEach(() => {
     installFixtureSession();
 });
@@ -64,6 +75,185 @@ describe("API session", () => {
         expect(warning).toHaveBeenCalledExactlyOnceWith(
             "Daily study usage has reached 75% of a limit.", expect.any(Object),
         );
+    });
+});
+
+describe("PDF upload recovery", () => {
+    it("stores the ID before a lost response and reuses it on reselection after a refresh", async () => {
+        const { storage } = installFixtureSession();
+        const observed: Array<string | null> = [];
+        vi.stubGlobal("fetch", vi.fn(async (_url: string, options: RequestInit) => {
+            const key = new Headers(options.headers).get("Idempotency-Key");
+            const saved = [...storage.values()].find(value => value.includes(key ?? "invalid request ID"));
+            expect(saved).toBeDefined();
+            expect(saved).not.toContain("synthetic content");
+            expect(saved).not.toContain("synthetic.pdf");
+            observed.push(key);
+            if (observed.length === 1) throw new TypeError("Connection lost");
+            return pdfAccepted();
+        }));
+
+        await expect(api.processPdf(samplePdf())).rejects.toThrow("Connection lost");
+        vi.resetModules();
+        const { api: refreshed } = await import("@/lib/api");
+        await expect(refreshed.processPdf(samplePdf())).resolves.toMatchObject({ content_id: lesson });
+        expect(refreshed.canResumePdf(lesson)).toBe(true);
+        expect(observed).toHaveLength(2);
+        expect(observed[0]).toBeTruthy();
+        expect(observed[1]).toBe(observed[0]);
+    });
+
+    it("resumes a linked lesson only for its account and original file after refresh", async () => {
+        const { storage, token } = installFixtureSession();
+        const fetchMock = vi.fn<(url: string, options: RequestInit) => Promise<Response>>()
+            .mockImplementation(async () => pdfAccepted());
+        vi.stubGlobal("fetch", fetchMock);
+        await api.processPdf(samplePdf());
+        vi.resetModules();
+        const { api: refreshed } = await import("@/lib/api");
+        expect(refreshed.canResumePdf(lesson)).toBe(true);
+        await expect(refreshed.resumePdf(lesson, samplePdf("wrong file"))).rejects.toThrow("original PDF");
+        await expect(refreshed.resumePdf(lesson, samplePdf(undefined, "renamed.pdf"))).rejects.toThrow("original PDF");
+        storage.set("pocketprofessor.accessToken", fixtureToken(undefined, "different-user"));
+        expect(refreshed.canResumePdf(lesson)).toBe(false);
+        await expect(refreshed.resumePdf(lesson, samplePdf())).rejects.toThrow("original PDF");
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+
+        storage.set("pocketprofessor.accessToken", token!);
+        await expect(refreshed.resumePdf(lesson, samplePdf())).resolves.toMatchObject({ content_id: lesson });
+        const [first, retry] = fetchMock.mock.calls.map(([, { headers }]) => new Headers(headers).get("Idempotency-Key"));
+        expect(first).toBeTruthy();
+        expect(retry).toBe(first);
+    });
+
+    it("rejects a different lesson returned by the resume request", async () => {
+        const fetchMock = vi.fn().mockResolvedValueOnce(pdfAccepted()).mockResolvedValueOnce(pdfAccepted(copy));
+        vi.stubGlobal("fetch", fetchMock);
+        await api.processPdf(samplePdf());
+        await expect(api.resumePdf(lesson, samplePdf())).rejects.toThrow("different PDF lesson");
+        expect(api.canResumePdf(lesson)).toBe(true);
+        expect(api.canResumePdf(copy)).toBe(false);
+    });
+
+    it("offers an explicit copy after an unacknowledged import is definitively gone", async () => {
+        const file = samplePdf();
+        const sent: Array<string | null> = [];
+        const fetchMock = vi.fn(async (_url: string, options: RequestInit) => {
+            sent.push(new Headers(options.headers).get("Idempotency-Key"));
+            if (sent.length === 1) throw new TypeError("Connection lost");
+            if (sent.length === 2) return Response.json(
+                { detail: "This PDF import is no longer available.", error_code: "pdf_import_unavailable" },
+                { status: 404 },
+            );
+            return pdfAccepted(copy);
+        });
+        vi.stubGlobal("fetch", fetchMock);
+
+        await expect(api.processPdf(file)).rejects.toThrow("Connection lost");
+        await expect(api.processPdfCopy(file)).rejects.toThrow("Confirm the current upload");
+        await expect(api.processPdf(file)).rejects.toMatchObject({ status: 404, code: "pdf_import_unavailable" });
+        await expect(api.hasPdfUpload(file)).resolves.toBe(true);
+        await expect(api.processPdf(file)).rejects.toMatchObject({ status: 404 });
+        await expect(api.processPdfCopy(file)).resolves.toMatchObject({ content_id: copy });
+        expect(sent).toHaveLength(3);
+        expect(sent[1]).toBe(sent[0]);
+        expect(sent[2]).not.toBe(sent[0]);
+    });
+
+    it("defers to an active submission from a cloned tab without queuing another POST", async () => {
+        const sent = Promise.withResolvers<void>();
+        const response = Promise.withResolvers<Response>();
+        const locked = new Set<string>();
+        const request = vi.fn(async (key: string, options: { ifAvailable: boolean }, callback: (lock: object | null) => unknown) => {
+            expect(options.ifAvailable).toBe(true);
+            if (locked.has(key)) return callback(null);
+            locked.add(key);
+            try { return await callback({}); }
+            finally { locked.delete(key); }
+        });
+        vi.stubGlobal("navigator", { locks: { request } });
+        const fetchMock = vi.fn(() => {
+            sent.resolve();
+            return response.promise;
+        });
+        vi.stubGlobal("fetch", fetchMock);
+        const first = api.processPdf(samplePdf());
+        await sent.promise;
+        vi.resetModules();
+        const { api: clonedTab } = await import("@/lib/api");
+        await expect(clonedTab.processPdf(samplePdf())).rejects.toMatchObject({ status: 409 });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        response.resolve(pdfAccepted());
+        await first;
+        expect(request).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not submit when the session changes while reading the file", async () => {
+        const { storage } = installFixtureSession();
+        const reading = Promise.withResolvers<ArrayBuffer>();
+        const file = samplePdf();
+        vi.spyOn(file, "arrayBuffer").mockReturnValue(reading.promise);
+        const fetchMock = vi.fn();
+        vi.stubGlobal("fetch", fetchMock);
+        const uploading = api.processPdf(file);
+        storage.set("pocketprofessor.accessToken", fixtureToken(undefined, "different-user"));
+        reading.resolve(new ArrayBuffer(0));
+        await expect(uploading).rejects.toMatchObject({ status: 401 });
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(storage.size).toBe(1);
+    });
+
+    it("does not submit when the browser cannot retain the request ID", async () => {
+        const { window } = installFixtureSession();
+        vi.spyOn(window.sessionStorage, "setItem").mockImplementation(() => { throw new Error("Storage full"); });
+        const fetchMock = vi.fn();
+        vi.stubGlobal("fetch", fetchMock);
+
+        await expect(api.processPdf(samplePdf())).rejects.toThrow("save the PDF upload ID");
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("shares one submission between overlapping retries of the same PDF", async () => {
+        const response = Promise.withResolvers<Response>();
+        const hashed = Promise.withResolvers<void>();
+        const realDigest = crypto.subtle.digest.bind(crypto.subtle);
+        let completedHashes = 0;
+        using digest = vi.spyOn(crypto.subtle, "digest").mockImplementation(async (...args) => {
+            const result = await realDigest(...args);
+            if (++completedHashes === 4) hashed.resolve();
+            return result;
+        });
+        const fetchMock = vi.fn(() => response.promise);
+        vi.stubGlobal("fetch", fetchMock);
+        const first = api.processPdf(samplePdf());
+        const retry = api.processPdf(samplePdf());
+        await hashed.promise;
+        await new Promise<void>(setImmediate);
+
+        expect(digest).toHaveBeenCalledTimes(4);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        response.resolve(pdfAccepted());
+        await expect(Promise.all([first, retry])).resolves.toEqual([
+            { content_id: lesson, title: "Synthetic", status: "processing" },
+            { content_id: lesson, title: "Synthetic", status: "processing" },
+        ]);
+    });
+
+    it("uses a fresh ID only for an explicit separate copy or a different file", async () => {
+        const fetchMock = vi.fn<(url: string, options: RequestInit) => Promise<Response>>()
+            .mockResolvedValueOnce(pdfAccepted())
+            .mockResolvedValueOnce(pdfAccepted(copy))
+            .mockResolvedValueOnce(pdfAccepted())
+            .mockResolvedValueOnce(pdfAccepted("33333333-3333-3333-3333-333333333333"));
+        vi.stubGlobal("fetch", fetchMock);
+        await api.processPdf(samplePdf());
+        await api.processPdfCopy(samplePdf());
+        await api.resumePdf(lesson, samplePdf());
+        await api.processPdf(samplePdf("different content"));
+        const [original, separate, retry, different] = fetchMock.mock.calls.map(([, { headers }]) =>
+            new Headers(headers).get("Idempotency-Key"));
+        expect(retry).toBe(original);
+        expect(new Set([original, separate, different]).size).toBe(3);
     });
 });
 

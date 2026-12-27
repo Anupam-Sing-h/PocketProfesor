@@ -14,9 +14,10 @@ here = Path(__file__).resolve().parent
 root = here.parents[1]
 docker = ["docker", "--context", "desktop-linux"]
 step3b = sys.argv[1:] == ["--step3b-offline"]
-step3 = step3b or sys.argv[1:] == ["--step3"]
+ingestion_trial = sys.argv[1:] == ["--step5-offline"]
+step3 = step3b or ingestion_trial or sys.argv[1:] == ["--step3"]
 if not step3 and sys.argv[1:] not in ([], ["--staging"], ["--legacy"], ["--migrations"]):
-    raise SystemExit("Usage: run.py [--legacy | --staging | --migrations | --step3 | --step3b-offline]")
+    raise SystemExit("Usage: run.py [--legacy | --staging | --migrations | --step3 | --step3b-offline | --step5-offline]")
 
 
 def archive(files: dict[str, Path | bytes]) -> bytes:
@@ -88,7 +89,9 @@ else:
     }
     if sys.argv[1:] == ["--staging"]:
         files["staging.py"] = here / "staging.py"
-    if step3:
+    if ingestion_trial:
+        files["smoke.py"] = here / "ingestion_trial.py"
+    elif step3:
         for name in ("smoke.py", "smoke_guard.py", "smoke_ids.py", "smoke_isolation.py", "smoke_meter.py"):
             files[name] = here / name
         if step3b:

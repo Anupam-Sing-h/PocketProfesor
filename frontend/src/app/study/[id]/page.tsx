@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { synthetic } from "@/lib/profile";
 import Image from "next/image";
 import { useParams, useRouter } from "next/navigation";
@@ -13,15 +13,58 @@ import { PageLoading } from "@/components/ui/page-loading";
 import { useGeneration } from "@/hooks/use-generation";
 import { api, ApiError } from "@/lib/api";
 import { useContentStatus } from "@/hooks/use-content-status";
+import { subscribeToSession } from "@/lib/session";
 
 export default function StudyDashboardPage() {
     const contentId = useParams<{id: string}>().id;
     return <Dashboard key={contentId} contentId={contentId} />;
 }
 
+function ResumePdf({ contentId, onResumed }: { contentId: string; onResumed: () => void }) {
+    const canResume = useSyncExternalStore(subscribeToSession, () => api.canResumePdf(contentId), () => false);
+    const fileInput = useId();
+    const [file, setFile] = useState<File | null>(null);
+    const [pending, setPending] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const sending = useRef(false);
+
+    async function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        if (!file || sending.current) return;
+        const form = event.currentTarget;
+        sending.current = true;
+        setPending(true);
+        setError(null);
+        try {
+            await api.resumePdf(contentId, file);
+            form.reset();
+            setFile(null);
+            onResumed();
+        } catch (failure) {
+            setError(failure instanceof Error ? failure.message : "PDF upload could not be resumed.");
+        } finally {
+            sending.current = false;
+            setPending(false);
+        }
+    }
+
+    if (!canResume) return null;
+    return (
+        <form className="flex flex-col items-start gap-3" onSubmit={submit}>
+            <label htmlFor={fileInput}>Original PDF</label>
+            <input id={fileInput} type="file" accept=".pdf,application/pdf" disabled={pending}
+                onChange={event => setFile(event.target.files?.[0] ?? null)} />
+            <Button type="submit" disabled={!file || pending}>
+                {pending ? "Resuming upload…" : "Resume PDF upload"}
+            </Button>
+            {error && <p role="alert">{error}</p>}
+        </form>
+    );
+}
+
 function Dashboard({ contentId }: { contentId: string }) {
     const router = useRouter();
-    const { status, content } = useContentStatus(contentId);
+    const { status, content, refresh } = useContentStatus(contentId);
 
     const [isLoading, setIsLoading] = useState(true);
 
@@ -70,9 +113,20 @@ function Dashboard({ contentId }: { contentId: string }) {
         </div>
     );
     if (status === "unavailable") return <p role="status">Status temporarily unavailable. Retrying...</p>;
-    if (status === "paused") return <p role="status">Status checks paused. <Button onClick={() => location.reload()}>Check again</Button></p>;
+    const resume = content?.source_type === "pdf" && <ResumePdf contentId={contentId} onResumed={refresh} />;
+    if (status === "paused") return (
+        <div className="space-y-4">
+            <p role="status">Status checks paused. <Button onClick={refresh}>Check again</Button></p>
+            {resume}
+        </div>
+    );
     if (!content) return <PageLoading count={3} />;
-    if (status === "processing") return <p role="status">{content.title} is currently being processed.</p>;
+    if (status === "processing") return (
+        <div className="space-y-4">
+            <p role="status">{content.title} is currently being processed.</p>
+            {resume}
+        </div>
+    );
 
     if (status === 'error') {
         return (
@@ -88,6 +142,7 @@ function Dashboard({ contentId }: { contentId: string }) {
                             Return to Library
                         </Button>
                     </div>
+                    {resume && <div className="mt-6">{resume}</div>}
                 </Card>
             </div>
         );

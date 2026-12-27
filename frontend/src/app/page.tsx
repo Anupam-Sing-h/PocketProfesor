@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { synthetic, pdfBytes, pdfMiB } from "@/lib/profile";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import type { Content } from "@/types";
 
 export default function HomePage() {
@@ -22,6 +22,8 @@ export default function HomePage() {
 
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [isProcessingPdf, setIsProcessingPdf] = useState(false);
+  const [knownPdf, setKnownPdf] = useState<File | null>(null);
+  const submittingPdf = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [recentUploads, setRecentUploads] = useState<Content[] | null>(null);
@@ -30,6 +32,15 @@ export default function HomePage() {
   useEffect(() => {
     fetchRecentUploads();
   }, []);
+
+  useEffect(() => {
+    if (!pdfFile) return;
+    let active = true;
+    void api.hasPdfUpload(pdfFile).then(known => {
+      if (active) setKnownPdf(known ? pdfFile : null);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [pdfFile]);
 
   const fetchRecentUploads = async () => {
     setIsLoadingUploads(true);
@@ -102,17 +113,20 @@ export default function HomePage() {
     }
   };
 
-  const handleProcessPdf = async () => {
-    if (!pdfFile) return;
+  const handleProcessPdf = async (copy = false) => {
+    if (!pdfFile || submittingPdf.current) return;
 
+    submittingPdf.current = true;
     setIsProcessingPdf(true);
 
     try {
-      const result = await api.processPdf(pdfFile);
+      const result = await (copy ? api.processPdfCopy(pdfFile) : api.processPdf(pdfFile));
 
       router.push(`/study/${result.content_id}`);
     } catch (error) {
       toast.error("Could not confirm PDF processing", { description: error instanceof Error ? error.message : "Unknown error" });
+      if (error instanceof ApiError && error.code === "pdf_import_unavailable") setKnownPdf(pdfFile);
+      submittingPdf.current = false;
       setIsProcessingPdf(false);
     }
   };
@@ -198,7 +212,7 @@ export default function HomePage() {
             </div>
             <CardTitle className="text-xl">PDF Document</CardTitle>
             <CardDescription>
-              Upload a document to extract text and generate interactive tools.
+              Upload a PDF to create study material. To resume an interrupted upload, select the original file again.
             </CardDescription>
           </CardHeader>
           <CardContent className="relative flex-1">
@@ -232,7 +246,7 @@ export default function HomePage() {
           </CardContent>
           <CardFooter className="relative flex-col items-stretch space-y-4 pt-0">
             <Button
-              onClick={handleProcessPdf}
+              onClick={() => void handleProcessPdf()}
               disabled={!pdfFile || isProcessing}
               className="w-full transition-all duration-300 relative overflow-hidden"
             >
@@ -242,10 +256,15 @@ export default function HomePage() {
                   Sending request...
                 </>
               ) : (
-                "Upload & Process"
+                knownPdf === pdfFile && pdfFile ? "Resume or open PDF" : "Upload & Process"
               )}
             </Button>
 
+            {knownPdf === pdfFile && pdfFile && (
+              <Button variant="outline" onClick={() => void handleProcessPdf(true)} disabled={isProcessing}>
+                Upload a separate copy
+              </Button>
+            )}
             {isProcessingPdf && <p role="status">Waiting for the server to confirm receipt.</p>}
           </CardFooter>
         </Card>

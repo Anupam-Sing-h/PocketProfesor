@@ -46,11 +46,12 @@ export function pollContent(contentId: string, publish: (status: Status, content
 export function useContentStatus(contentId: string) {
     const [status, setStatus] = useState<Status>("processing");
     const [content, setContent] = useState<Content | null>(null);
+    const [pollVersion, setPollVersion] = useState(0);
 
     useEffect(() => pollContent(contentId, (status, data) => {
         setStatus(status);
         if (data) setContent(data);
-    }), [contentId]);
+    }), [contentId, pollVersion]);
 
-    return { status, content };
+    return { status, content, refresh: () => setPollVersion(version => version + 1) };
 }

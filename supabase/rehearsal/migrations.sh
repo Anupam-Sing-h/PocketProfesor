@@ -103,6 +103,81 @@ ROLLBACK;
 SQL
 echo 'Direct material reads denied with the parent present; privileged fixture and meter rows preserved'
 
+createdb -T postgres pdf_recovery_upgrade
+psql -Xq -d pdf_recovery_upgrade -v ON_ERROR_STOP=1 <<'SQL'
+\i supabase/migrations/20261226145500_pdf_ingestion_checkpoints.sql
+INSERT INTO public.contents(owner_id, id, title, source_type, raw_text, status)
+VALUES ('10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001',
+        'Existing PDF', 'pdf', 'offline', 'ready');
+INSERT INTO public.ingestion_jobs(owner_id, content_id, request_id, pdf_fingerprint)
+VALUES ('10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001',
+        '30000000-0000-4000-8000-000000000001', repeat('a', 64));
+INSERT INTO public.chunks(owner_id, content_id, chunk_index, chunk_text, embedding)
+VALUES ('10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001',
+        0, 'offline', array_fill(1::real, ARRAY[768]));
+INSERT INTO study_usage.work(owner, path, request_id, kind, fingerprint, expires_at, lease, completed)
+VALUES ('10000000-0000-4000-8000-000000000001', '/process-pdf', '30000000-0000-4000-8000-000000000001',
+        'import', repeat('a', 64), 0, repeat('b', 32), true);
+INSERT INTO study_usage.daily_usage VALUES
+    (current_date, '10000000-0000-4000-8000-000000000001', 1, 1, 8, 123),
+    (current_date, '', 1, 1, 8, 123);
+INSERT INTO study_usage.pdf_batch_attempts VALUES
+    ('10000000-0000-4000-8000-000000000001', '/process-pdf', '30000000-0000-4000-8000-000000000001', 0);
+CREATE TEMP VIEW pdf_upgrade_inventory AS SELECT jsonb_build_object(
+    'contents', (SELECT jsonb_agg(to_jsonb(c) ORDER BY id) FROM public.contents AS c),
+    'chunks', (SELECT jsonb_agg(to_jsonb(c) ORDER BY id) FROM public.chunks AS c),
+    'jobs', (SELECT jsonb_agg(to_jsonb(j) ORDER BY id) FROM public.ingestion_jobs AS j),
+    'work', (SELECT jsonb_agg(to_jsonb(w) ORDER BY owner, path, request_id) FROM study_usage.work AS w),
+    'daily', (SELECT jsonb_agg(to_jsonb(d) ORDER BY day, owner) FROM study_usage.daily_usage AS d),
+    'attempts', (SELECT jsonb_agg(to_jsonb(a) ORDER BY owner, path, request_id, first_chunk)
+                 FROM study_usage.pdf_batch_attempts AS a)
+) AS snapshot;
+CREATE TEMP TABLE pdf_upgrade_before AS SELECT * FROM pdf_upgrade_inventory;
+\i supabase/migrations/20261227143000_pdf_recovery_leases.sql
+DO $$ BEGIN
+    ASSERT (SELECT snapshot FROM pdf_upgrade_inventory) = (SELECT snapshot FROM pdf_upgrade_before),
+        'PDF recovery migration changed existing PDF or usage rows';
+    ASSERT NOT has_table_privilege('study_meter', 'public.contents', 'SELECT'),
+        'Meter can read lesson rows directly';
+    ASSERT NOT has_function_privilege('authenticated',
+        'study_usage.write_pdf_checkpoint(text,text,text,text,jsonb)', 'EXECUTE'),
+        'Authenticated callers can execute the worker routine';
+END $$;
+BEGIN;
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"10000000-0000-4000-8000-000000000001"}';
+DO $$
+DECLARE
+    lesson constant uuid := '20000000-0000-4000-8000-000000000001';
+BEGIN
+    ASSERT EXISTS (SELECT FROM public.contents WHERE id = lesson AND status = 'ready');
+    ASSERT EXISTS (SELECT FROM public.chunks WHERE content_id = lesson);
+    UPDATE public.contents SET status = 'error' WHERE id = lesson;
+    ASSERT NOT FOUND, 'Owner can bypass the worker for tracked PDF metadata';
+    DELETE FROM public.chunks WHERE content_id = lesson;
+    ASSERT NOT FOUND, 'Owner can bypass the worker to delete a tracked chunk';
+    BEGIN
+        INSERT INTO public.chunks(content_id, chunk_index, chunk_text) VALUES (lesson, 1, 'offline');
+        RAISE EXCEPTION 'Owner can bypass the worker to insert a tracked chunk';
+    EXCEPTION WHEN insufficient_privilege THEN
+        NULL;
+    END;
+    DELETE FROM public.contents WHERE id = lesson;
+    ASSERT FOUND, 'Owner cannot delete their tracked lesson';
+    ASSERT NOT EXISTS (SELECT FROM public.chunks WHERE content_id = lesson);
+    ASSERT NOT EXISTS (SELECT FROM public.ingestion_jobs WHERE content_id = lesson);
+END $$;
+RESET ROLE;
+DO $$ BEGIN
+    ASSERT (SELECT snapshot->'work' FROM pdf_upgrade_inventory) = (SELECT snapshot->'work' FROM pdf_upgrade_before)
+        AND (SELECT snapshot->'daily' FROM pdf_upgrade_inventory) = (SELECT snapshot->'daily' FROM pdf_upgrade_before)
+        AND (SELECT snapshot->'attempts' FROM pdf_upgrade_inventory) = (SELECT snapshot->'attempts' FROM pdf_upgrade_before),
+        'Deleting the lesson changed meter history';
+END $$;
+ROLLBACK;
+SQL
+echo 'PDF upgrade preserved existing lessons, chunks and exact meter rows; owner read and deletion passed and direct checkpoint writes were denied'
+
 createdb rollback_check
 pg_restore --exit-on-error --single-transaction -d rollback_check before-meter.dump
 psql -XAtq -v ON_ERROR_STOP=1 -d rollback_check <<'SQL' | grep -qx t

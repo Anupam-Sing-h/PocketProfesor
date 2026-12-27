@@ -32,6 +32,8 @@ def ledger(tmp_path, monkeypatch):
                                completed, PRIMARY KEY(owner, path, request_id));
             CREATE TABLE daily_usage (day, owner, jobs, requests, tokens, upload_bytes,
                                       PRIMARY KEY(day, owner));
+            CREATE TABLE pdf_batch_attempts (owner, path, request_id, first_chunk,
+                                             PRIMARY KEY(owner, path, request_id, first_chunk));
         """)
 
     @contextmanager
@@ -51,6 +53,46 @@ def read_usage(ledger):
         return database.execute("""
             SELECT day, owner, jobs, requests, tokens, upload_bytes FROM daily_usage ORDER BY day, owner
         """).fetchall()
+
+
+@pytest.mark.asyncio
+async def test_unconfirmed_pdf_batch_cannot_dispatch_or_charge_again(ledger, monkeypatch):
+    now = datetime(2026, 12, 27, 12, tzinfo=UTC)
+    monkeypatch.setattr(usage, "_now", lambda _db: now)
+    monkeypatch.setenv("USAGE_USER_DAILY_REQUESTS", "1")
+    async with usage.reserve("student", usage.PDF_PATH, "pdf", 123, fingerprint="file"):
+        async with usage.provider_attempt(16, pdf_batch=0) as confirm:
+            confirm(8)
+        # A worker can lose the response before the chunk insert commits.
+    baseline = read_usage(ledger)
+    assert baseline == [
+        (now.date().isoformat(), "", 1, 1, 8, 123),
+        (now.date().isoformat(), "student", 1, 1, 8, 123),
+    ]
+
+    async with usage.reserve("student", usage.PDF_PATH, "pdf", 123, fingerprint="file") as resumed:
+        assert resumed.resuming_pdf and not resumed.replay
+        with pytest.raises(PublicError) as problem:
+            async with usage.provider_attempt(16, pdf_batch=0):
+                pytest.fail("the previously charged batch was dispatched again")
+        assert problem.value.code == "pdf_batch_uncertain"
+
+    with pytest.raises(PublicError):
+        async with usage.reserve("student", usage.PDF_PATH, "pdf", 123, fingerprint="other file"):
+            pytest.fail("a different upload was accepted under the original ID")
+    assert read_usage(ledger) == baseline
+
+
+@pytest.mark.asyncio
+async def test_pdf_rejects_short_embedding_batch(ledger, monkeypatch):
+    provider = Mock()
+    provider.models.embed_content.return_value = SimpleNamespace(embeddings=[SimpleNamespace(values=[0.25] * 768)])
+    monkeypatch.setattr(embedding_service, "client", provider)
+    async with usage.reserve("student", usage.PDF_PATH, "pdf", 50, fingerprint="file"):
+        with pytest.raises(PublicError) as failure:
+            await embedding_service.generate_pdf_batch(["page one", "page two"], 0)
+    assert failure.value.code == "pdf_embedding_incomplete"
+    provider.models.embed_content.assert_called_once()
 
 
 def test_three_workers_share_two_generation_slots(ledger):

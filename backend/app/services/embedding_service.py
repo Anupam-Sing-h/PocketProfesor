@@ -16,11 +16,11 @@ client = synthetic_client if settings.synthetic else genai.Client(
 MAX_EMBEDDING_INPUT_BYTES = 16_000
 
 
-async def _embed(contents: str | list[str], task_type: str):
+async def _embed(contents: str | list[str], task_type: str, *, pdf_batch: int | None = None):
     texts = [contents] if isinstance(contents, str) else contents
     if any(len(text.encode("utf-8")) > MAX_EMBEDDING_INPUT_BYTES for text in texts):
         raise PublicError(413, "A passage is too large to index.", code="embedding_input_too_large")
-    async with provider_attempt(token_estimate(*texts)) as record:
+    async with provider_attempt(token_estimate(*texts), pdf_batch=pdf_batch) as record:
         response = client.models.embed_content(
             model=settings.embedding_model,
             contents=contents,
@@ -36,6 +36,15 @@ async def _embed(contents: str | list[str], task_type: str):
         if any(getattr(stats, "truncated", False) is True for stats in statistics):
             raise PublicError(413, "A passage is too large to index.", code="embedding_input_too_large")
         return embeddings
+
+
+async def generate_pdf_batch(texts: list[str], first_chunk: int) -> list[list[float]]:
+    embeddings = await _embed(texts, "RETRIEVAL_DOCUMENT", pdf_batch=first_chunk)
+    vectors = [embedding.values[:768] for embedding in embeddings]
+    if len(vectors) != len(texts) or any(len(vector) != 768 for vector in vectors):
+        raise PublicError(502, "A PDF embedding batch was incomplete.", code="pdf_embedding_incomplete")
+    return vectors
+
 
 def chunk_text(text: str, chunk_size: int = 1000, overlap: int = 100) -> list[str]:
     """Splits text into overlapping chunks."""

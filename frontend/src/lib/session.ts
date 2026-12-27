@@ -3,14 +3,24 @@ const sessionEvent = "pocketprofessor:session";
 
 export const signInRequired = "Please sign in to continue.";
 
-export function accessTokenExpiresAt(token: string): number {
+function tokenClaims(token: string): { exp?: number; iss?: string; sub?: string } {
     try {
         const payload = token.split(".")[1];
-        const { exp } = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
-        return Number.isSafeInteger(exp) ? exp * 1000 : 0;
+        return JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/"))) ?? {};
     } catch {
-        return 0;
+        return {};
     }
+}
+
+export function accessTokenExpiresAt(token: string): number {
+    const { exp } = tokenClaims(token);
+    return typeof exp === "number" && Number.isSafeInteger(exp) ? exp * 1000 : 0;
+}
+
+export function localSessionOwner(token: string): string | null {
+    const { iss, sub } = tokenClaims(token);
+    // Use the token claims only to scope local browser state. The server verifies the bearer.
+    return typeof sub === "string" && sub ? JSON.stringify([typeof iss === "string" ? iss : null, sub]) : null;
 }
 
 function storedToken() {

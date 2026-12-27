@@ -6,7 +6,9 @@ import type {
     QuizEvaluation,
     ChatMessage,
 } from "@/types";
-import { clearExpiredSession, clearSession, getAccessToken, signInRequired } from "@/lib/session";
+import { clearExpiredSession, clearSession, getAccessToken, localSessionOwner, signInRequired } from "@/lib/session";
+import { isPdfUploadId, pdfUploadFingerprint, readPdfUploads, savePdfUpload } from "@/lib/pdf-uploads";
+import { pdfBytes, pdfMiB } from "@/lib/profile";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
 
@@ -35,7 +37,7 @@ async function fetchWithRetry(send: () => Promise<Response>, options: RequestIni
 }
 
 export class ApiError extends Error {
-    constructor(readonly status: number, message: string) { super(message); }
+    constructor(readonly status: number, message: string, readonly code?: string) { super(message); }
 }
 
 async function sessionFetch(endpoint: string, options: RequestInit) {
@@ -83,7 +85,7 @@ async function sessionFetch(endpoint: string, options: RequestInit) {
                 ? "The daily study limit has been reached. Please try again after midnight UTC."
                 : `Usage limit reached.${retryMessage}`;
         }
-        throw new ApiError(response.status, detail);
+        throw new ApiError(response.status, detail, typeof error?.error_code === "string" ? error.error_code : undefined);
     }
     const warning = response.headers.get("X-Usage-Warning");
     if (warning === "50" || warning === "75" || warning === "90") {
@@ -95,7 +97,12 @@ async function sessionFetch(endpoint: string, options: RequestInit) {
     return { response, checkSession };
 }
 
+type PdfResult = { content_id: string; title: string; status: string };
+type PdfAction = "match" | "copy" | { contentId: string };
+
 class ApiClient {
+    private readonly pendingPdfUploads = new Map<string, Promise<PdfResult>>();
+
     private async request<T>(
         endpoint: string,
         options: RequestInit = {}
@@ -115,14 +122,102 @@ class ApiClient {
         );
     }
 
-    async processPdf(file: File) {
+    processPdf(file: File) {
+        return this.uploadPdf(file, "match");
+    }
+
+    processPdfCopy(file: File) {
+        return this.uploadPdf(file, "copy");
+    }
+
+    resumePdf(contentId: string, file: File) {
+        return this.uploadPdf(file, { contentId });
+    }
+
+    canResumePdf(contentId: string) {
+        const token = getAccessToken();
+        const owner = token && localSessionOwner(token);
+        try {
+            return Boolean(owner && readPdfUploads(owner).some(upload => upload.contentId === contentId && !upload.unavailable));
+        } catch {
+            return false;
+        }
+    }
+
+    async hasPdfUpload(file: File) {
+        const token = getAccessToken();
+        const owner = token && localSessionOwner(token);
+        if (!owner || file.size > pdfBytes) return false;
+        const fingerprint = await pdfUploadFingerprint(file);
+        if (getAccessToken() !== token) return false;
+        const latest = readPdfUploads(owner).findLast(upload => upload.fingerprint === fingerprint);
+        return Boolean(latest?.contentId || latest?.unavailable);
+    }
+
+    private async uploadPdf(file: File, action: PdfAction) {
+        const token = getAccessToken();
+        const owner = token && localSessionOwner(token);
+        if (!owner) {
+            clearExpiredSession();
+            throw new ApiError(401, signInRequired);
+        }
+        if (file.size > pdfBytes) throw new Error(`Maximum file size is ${pdfMiB} MiB.`);
+        const fingerprint = await pdfUploadFingerprint(file);
+        if (getAccessToken() !== token) throw new ApiError(401, signInRequired);
+
+        const uploads = readPdfUploads(owner);
+        const previous = uploads.findLast(entry => entry.fingerprint === fingerprint);
+        const target = typeof action === "object" ? uploads.find(entry => entry.contentId === action.contentId) : undefined;
+        if (typeof action === "object" && target?.fingerprint !== fingerprint) {
+            throw new Error("Select the original PDF with the same filename to resume this upload.");
+        }
+        if (action === "copy" && !previous?.contentId && !previous?.unavailable) {
+            throw new Error("Confirm the current upload before starting a new copy.");
+        }
+        const existing = target ?? (action === "match" ? previous : undefined);
+        if (existing?.unavailable) {
+            throw new ApiError(404, "This PDF import is no longer available.", "pdf_import_unavailable");
+        }
+        const upload = existing ?? { fingerprint, requestId: crypto.randomUUID() };
+        const pending = this.pendingPdfUploads.get(upload.requestId);
+        if (pending) return pending;
+        if (!existing) savePdfUpload(owner, upload);
+
         const formData = new FormData();
         formData.append("file", file);
-        return this.request<{ content_id: string; title: string; status: string }>("/process-pdf", {
-            method: "POST",
-            body: formData,
-            headers: { "Idempotency-Key": crypto.randomUUID() },
+        const send = async () => {
+            if (getAccessToken() !== token) throw new ApiError(401, signInRequired);
+            return this.request<PdfResult>("/process-pdf", {
+                method: "POST",
+                body: formData,
+                headers: { "Idempotency-Key": upload.requestId },
+            });
+        };
+        const locks = globalThis.navigator?.locks;
+        const request = locks
+            ? Promise.resolve(locks.request(`pocketprofessor.pdfUpload.${upload.requestId}`, { ifAvailable: true }, lock => {
+                if (!lock) throw new ApiError(409, "This PDF upload is already being sent in another tab.");
+                return send();
+            }))
+            : send();
+        const transfer = request.then(result => {
+            if (getAccessToken() !== token) throw new ApiError(401, signInRequired);
+            if (!isPdfUploadId(result.content_id) || (upload.contentId && upload.contentId !== result.content_id)) {
+                throw new Error("The server returned a different PDF lesson.");
+            }
+            savePdfUpload(owner, { ...upload, contentId: result.content_id });
+            return result;
+        }).catch(error => {
+            if (getAccessToken() === token && error instanceof ApiError &&
+                error.status === 404 && error.code === "pdf_import_unavailable") {
+                savePdfUpload(owner, { ...upload, unavailable: true });
+            }
+            throw error;
+        }).finally(() => {
+            this.pendingPdfUploads.delete(upload.requestId);
         });
+        this.pendingPdfUploads.set(upload.requestId, transfer);
+        return transfer;
     }
 
     async getContents(signal?: AbortSignal) {

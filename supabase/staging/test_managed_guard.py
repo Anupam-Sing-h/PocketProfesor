@@ -102,7 +102,7 @@ def receipt():
         "plan": "free",
         "pooler": guard.POOL,
         "jwt_seconds": 3600,
-        "migrations": ["20261218000000", "20261220000000", "20261221201123"],
+        "migrations": ["20261218000000", "20261220000000", "20261221201123", "20261226145500", "20261227143000"],
         "free_capacity_with_cleanup": True,
         "no_billable_overages": True,
         "exclusive_window": True,

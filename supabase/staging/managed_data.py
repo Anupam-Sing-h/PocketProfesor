@@ -1,7 +1,7 @@
 """Manage the two synthetic fixtures for the local Step 3B runner."""
 
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from hashlib import sha256
 from secrets import token_urlsafe
 from uuid import UUID, uuid4
@@ -341,8 +341,11 @@ def cleanup(remote, admin, sessions):
     def remove_row(content, owner, bearer):
         target = query(content, owner)
         headers = {"Authorization": f"Bearer {bearer}"}
-        response = remote.delete(CONTENTS, headers=headers, params=target)
-        expect(response, (200, 204), "Owner fixture cleanup")
+        # A lost response leaves the delete outcome unknown. Verify the exact row
+        # before deciding whether cleanup failed.
+        with suppress(httpx.TransportError, CleanupError):
+            response = remote.delete(CONTENTS, headers=headers, params=target)
+            expect(response, (200, 204), "Owner fixture cleanup")
         require(rows(remote, headers, target) == [], "Fixture lesson survived cleanup.")
 
     forged_ids = [session["forged"] for session in sessions if "forged" in session]
