@@ -6,6 +6,7 @@ import type {
     Quiz,
     QuizEvaluation,
     ChatMessage,
+    StudyOverview,
 } from "@/types";
 import { accessTokenExpiresAt, clearExpiredSession, clearSession, getAccessToken, localSessionOwner, signInRequired } from "@/lib/session";
 import { isPdfUploadId, pdfUploadFingerprint, readPdfUploads, savePdfUpload } from "@/lib/pdf-uploads";
@@ -234,6 +235,18 @@ class ApiClient {
 
     async getContent(id: string, signal?: AbortSignal) {
         return this.request<Content>(`/contents/${id}`, { signal });
+    }
+
+    async getStudyOverview(id: string, signal?: AbortSignal) {
+        return this.request<StudyOverview>(`/study-overview/${encodeURIComponent(id)}`, { signal });
+    }
+
+    async getContentPreview(id: string) {
+        return this.request<{ text: string }>(`/contents/${encodeURIComponent(id)}/preview`);
+    }
+
+    async getContentSummary(id: string) {
+        return this.request<ContentSummary>(`/contents/${encodeURIComponent(id)}/summary`);
     }
 
     async deleteContent(id: string) {

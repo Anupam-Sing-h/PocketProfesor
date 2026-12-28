@@ -432,17 +432,29 @@ def exercise(browser, pdf, identity, sql, uploads, docker_exec):
     wait_for(lambda: all(browser.text(value) for value in progress_text), 'saved dashboard progress')
     browser.send('Page.reload', ignoreCache=True)
     wait_for(lambda: all(browser.text(value) for value in progress_text), 'dashboard progress after reload')
+    browser.screenshot('saved-progress-390.png')
+    app_paths = browser.evaluate("""performance.getEntriesByType('resource').map(entry => new URL(entry.name).pathname)
+        .filter(path => path.startsWith('/api/'))""")
+    lesson_id = lesson.rsplit('/', 1)[1]
+    assert app_paths == [f'/api/study-overview/{lesson_id}'], app_paths
+    browser.button('Show preview')
+    wait_for(lambda: browser.text('Offline handout about vertical axes.'), 'on-demand source excerpt')
+    assert browser.evaluate("""performance.getEntriesByType('resource')
+        .some(entry => new URL(entry.name).pathname.endsWith('/preview'))""")
+    browser.button('Sign out')
+    wait_for(lambda: browser.text('Sign in to PocketProfesor'), 'the sign-in page after sign-out')
+    assert not browser.text('Offline handout about vertical axes.') and not browser.text('Study Progress')
     after = readback(sql)
     assert after == before_chat_retry
     assert after['chunks'] == pdf_ready['chunks'] and len(uploads) == 2
     # The chat turn uses one query embedding and one streamed reply.
     assert [row['requests'] for row in after['usage']] == [5, 5], after['usage']
     assert after['active_leases'] == 0 and not faults
-    browser.screenshot('saved-progress-390.png')
     return {'same_lesson_url': lesson, 'upload_requests': uploads, 'study_requests': requests,
             'after': after, 'viewports': [[800, 820], [320, 690], [390, 600]],
             'dashboard_reload_verified': True, 'mobile_activations': mobile_inputs,
-            'pdf_resume_verified': True, 'oversized_chat_draft_recovered': True, 'paid_provider_calls': 0}
+            'pdf_resume_verified': True, 'oversized_chat_draft_recovered': True, 'overview_on_demand_verified': True,
+            'signout_hides_study_data': True, 'paid_provider_calls': 0}
 
 
 def trial(browser, *args):

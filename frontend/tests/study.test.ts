@@ -54,13 +54,13 @@ it("waits for each poll, recovers after an outage and stops at ready", async () 
     const delayed = Promise.withResolvers<Response>();
     const send = vi.fn().mockReturnValueOnce(delayed.promise)
         .mockRejectedValueOnce(new TypeError("offline"))
-        .mockResolvedValueOnce(Response.json({status: "ready"}));
+        .mockResolvedValueOnce(Response.json({content: {status: "ready"}}));
     vi.stubGlobal("fetch", send);
     const stop = pollContent("lesson", publish);
     try {
         await vi.advanceTimersByTimeAsync(15_000);
         expect(send).toHaveBeenCalledTimes(1);
-        delayed.resolve(Response.json({status: "processing"}));
+        delayed.resolve(Response.json({content: {status: "processing"}}));
         await vi.advanceTimersByTimeAsync(310_000);
         expect(publish.mock.calls.map(([status]) => status)).toEqual(["processing", "unavailable", "ready"]);
         expect(send).toHaveBeenCalledTimes(3);

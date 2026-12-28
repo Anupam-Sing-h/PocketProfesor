@@ -120,6 +120,45 @@ def test_content_summaries_reject_invalid_limits(client, limit):
     assert client.get(f"/content-summaries?limit={limit}").status_code == 422
 
 
+def test_study_overview_counts_active_sets_without_fetching_bodies(client, monkeypatch):
+    metadata = {"id": "lesson", "title": "Lesson", "source_type": "pdf", "status": "ready",
+                "created_at": "2026-01-01T00:00:00", "raw_text": "Private document text"}
+    records = {
+        "contents": Mock(data=[metadata]),
+        "study_versions": Mock(data=[{"id": "deck", "kind": "flashcards"}]),
+        "flashcards": Mock(count=12),
+        "chat_history": Mock(count=2),
+        "study_progress": Mock(data=[{"quiz_score": 100, "quiz_attempts": 1, "flashcards_reviewed": 4}]),
+    }
+    tables = {}
+    for name, result in records.items():
+        table = tables[name] = Mock()
+        table.select.return_value = table
+        table.eq.return_value = table
+        table.limit.return_value = table
+        table.execute.return_value = result
+    database = Mock()
+    database.table.side_effect = tables.__getitem__
+    monkeypatch.setattr(study_progress, "supabase", database)
+    response = client.get("/study-overview/lesson")
+    assert response.status_code == 200
+    result = response.json()
+    assert "raw_text" not in result["content"]
+    assert (result["flashcard_count"], result["quiz_count"], result["chat_count"]) == (12, 0, 2)
+    assert result["progress"]["quiz_attempts"] == 1
+    tables["flashcards"].select.assert_called_once_with("id", count="exact")
+    tables["flashcards"].eq.assert_any_call("version_id", "deck")
+    tables["chat_history"].eq.assert_any_call("role", "user")
+    assert "raw_text" not in tables["contents"].select.call_args.args[0]
+
+
+def test_content_preview_returns_at_most_400_characters(client, monkeypatch):
+    fake = FakeSupabase({"contents": [{"id": "lesson", "raw_text": "x" * 405}]})
+    monkeypatch.setattr(content, "supabase", fake)
+    assert client.get("/contents/lesson/preview").json() == {"text": "x" * 400}
+    assert client.get("/contents/missing/preview").status_code == 404
+
+
 def test_generated_flashcards_return_stored_ids(client, monkeypatch):
     lesson = "Plants use light energy to make sugars."
     front, back = "What powers photosynthesis?", "Light energy."

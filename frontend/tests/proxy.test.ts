@@ -5,6 +5,9 @@ import { GET as getHistory, DELETE as deleteHistory } from "@/app/api/chat/histo
 import { GET as getContents } from "@/app/api/contents/route";
 import { GET as getContentSummaries } from "@/app/api/content-summaries/route";
 import { GET as getContent, DELETE as deleteContent } from "@/app/api/contents/[id]/route";
+import { GET as getContentPreview } from "@/app/api/contents/[id]/preview/route";
+import { GET as getContentSummary } from "@/app/api/contents/[id]/summary/route";
+import { GET as getStudyOverview } from "@/app/api/study-overview/[id]/route";
 import { GET as getFlashcards } from "@/app/api/flashcards/[id]/route";
 import { POST as generateFlashcards } from "@/app/api/generate-flashcards/route";
 import { POST as generateQuiz } from "@/app/api/generate-quiz/route";
@@ -46,6 +49,9 @@ describe("Next.js API proxy", () => {
         ["GET", "/contents", getContents],
         ["GET", "/content-summaries?limit=3", getContentSummaries],
         ["GET", "/contents/doc", getContent],
+        ["GET", "/contents/doc/preview", getContentPreview],
+        ["GET", "/contents/doc/summary", getContentSummary],
+        ["GET", "/study-overview/doc", getStudyOverview],
         ["DELETE", "/contents/doc", deleteContent],
         ["GET", "/chat/history/doc", getHistory],
         ["DELETE", "/chat/history/doc", deleteHistory],

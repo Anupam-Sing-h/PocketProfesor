@@ -11,7 +11,7 @@ import { ChatBubble } from "@/components/chat/chat-bubble";
 import { TypingIndicator } from "@/components/chat/typing-indicator";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
-import type { ChatMessage, Content } from "@/types";
+import type { ChatMessage, ContentSummary } from "@/types";
 
 export default function ChatPage() {
     const params = useParams();
@@ -24,7 +24,7 @@ const CHAT_MAX_CHARACTERS = 4000;
 function Conversation({ contentId }: { contentId: string }) {
     const router = useRouter();
 
-    const [content, setContent] = useState<Content | null>(null);
+    const [content, setContent] = useState<ContentSummary | null>(null);
     const [allMessages, setAllMessages] = useState<ChatMessage[]>([]);
     const [messages, setMessages] = useState<ChatMessage[]>([]);
 
@@ -46,7 +46,7 @@ function Conversation({ contentId }: { contentId: string }) {
 
     useEffect(() => {
         let active = true;
-        api.getContent(contentId).then(data => {
+        api.getContentSummary(contentId).then(data => {
             if (active) setContent(data);
         }).catch(() => {
             if (active) toast.error("Document details are unavailable.");

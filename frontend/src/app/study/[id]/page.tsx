@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { type FormEvent, useId, useRef, useState, useSyncExternalStore } from "react";
 import { synthetic } from "@/lib/profile";
 import Image from "next/image";
 import { useParams, useRouter } from "next/navigation";
@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { PageLoading } from "@/components/ui/page-loading";
 import { useGeneration } from "@/hooks/use-generation";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useContentStatus } from "@/hooks/use-content-status";
 import { subscribeToSession } from "@/lib/session";
 
@@ -62,41 +62,40 @@ function ResumePdf({ contentId, onResumed }: { contentId: string; onResumed: () 
     );
 }
 
+function SourcePreview({ contentId, title }: { contentId: string; title: string }) {
+    const [text, setText] = useState<string | null>(null);
+    const [state, setState] = useState<"idle" | "loading" | "error">("idle");
+
+    async function load() {
+        setState("loading");
+        try {
+            setText((await api.getContentPreview(contentId)).text);
+            setState("idle");
+        } catch {
+            setState("error");
+        }
+    }
+
+    return (
+        <div className="min-w-0 flex-1">
+            <h3 className="font-semibold mb-2">{title}</h3>
+            {text === null ? (
+                <>
+                    <Button variant="outline" onClick={load} disabled={state === "loading"}>
+                        {state === "loading" ? "Loading preview…" : state === "error" ? "Retry preview" : "Show preview"}
+                    </Button>
+                    {state === "error" && <p role="alert" className="mt-2 text-sm">Preview unavailable.</p>}
+                </>
+            ) : <p className="text-sm text-muted-foreground line-clamp-4 leading-relaxed whitespace-pre-wrap">
+                {text || "No preview text is available."}
+            </p>}
+        </div>
+    );
+}
+
 function Dashboard({ contentId }: { contentId: string }) {
     const router = useRouter();
-    const { status, content, refresh } = useContentStatus(contentId);
-
-    const [isLoading, setIsLoading] = useState(true);
-
-    const [flashcardCount, setFlashcardCount] = useState<number | null>(null);
-    const [quizCount, setQuizCount] = useState<number | null>(null);
-    const [chatCount, setChatCount] = useState<number | null>(null);
-    const hasQuiz = Boolean(quizCount);
-    const hasFlashcards = Boolean(flashcardCount);
-    const [studyProgress, setStudyProgress] = useState<{ flashcards_reviewed: number; quiz_score: number; quiz_attempts: number } | null>(null);
-
-    useEffect(() => {
-        if (status !== "ready") return;
-        let active = true;
-        function missing(error: unknown) {
-            return error instanceof ApiError && error.status === 404 ? 0 : null;
-        }
-        Promise.all([
-            api.getFlashcards(contentId).then(data => data.flashcards.length).catch(missing),
-            api.getQuiz(contentId).then(data => data.questions.length).catch(missing),
-            api.getChatHistory(contentId).then(data => data.messages.filter(m => m.role === "user").length).catch(() => null),
-            api.getStudyProgress(contentId).catch(() => null),
-        ]).then(([cards, questions, messages, progress]) => {
-            if (!active) return;
-            setFlashcardCount(cards);
-            setQuizCount(questions);
-            setChatCount(messages);
-            setStudyProgress(progress);
-            setIsLoading(false);
-        });
-        return () => { active = false; };
-    }, [contentId, status]);
-
+    const { status, overview, refresh } = useContentStatus(contentId);
     const { pending: isGeneratingCards, run: handleGenerateFlashcards } = useGeneration(
         id => api.generateFlashcards(contentId, id),
         () => router.push(`/study/${contentId}/flashcards`)
@@ -113,14 +112,17 @@ function Dashboard({ contentId }: { contentId: string }) {
         </div>
     );
     if (status === "unavailable") return <p role="status">Status temporarily unavailable. Retrying...</p>;
-    const resume = content?.source_type === "pdf" && <ResumePdf contentId={contentId} onResumed={refresh} />;
+    const resume = overview?.content.source_type === "pdf" && <ResumePdf contentId={contentId} onResumed={refresh} />;
     if (status === "paused") return (
         <div className="space-y-4">
             <p role="status">Status checks paused. <Button onClick={refresh}>Check again</Button></p>
             {resume}
         </div>
     );
-    if (!content) return <PageLoading count={3} />;
+    if (!overview) return <PageLoading count={3} />;
+    const { content, flashcard_count: flashcardCount, quiz_count: quizCount, chat_count: chatCount, progress } = overview;
+    const hasFlashcards = flashcardCount > 0;
+    const hasQuiz = quizCount > 0;
     if (status === "processing") return (
         <div className="space-y-4">
             <p role="status">{content.title} is currently being processed.</p>
@@ -148,8 +150,6 @@ function Dashboard({ contentId }: { contentId: string }) {
         );
     }
 
-    if (isLoading) return <PageLoading count={3} />;
-
     return (
         <div className="mx-auto max-w-5xl space-y-8 pb-12 pt-6 px-4 md:px-0">
             {/* Context Header */}
@@ -175,12 +175,7 @@ function Dashboard({ contentId }: { contentId: string }) {
                                 <div className="w-full md:w-1/3 aspect-video rounded-lg overflow-hidden shrink-0 bg-muted">
                                     <Image src={content.thumbnail_url} alt="Thumbnail" fill className="object-cover" unoptimized />
                                 </div>
-                                <div className="flex-1">
-                                    <h3 className="font-semibold mb-2">Transcript Preview</h3>
-                                    <p className="text-sm text-muted-foreground line-clamp-4 leading-relaxed whitespace-pre-wrap">
-                                        {content.raw_text ? content.raw_text.substring(0, 400) : "Processing transcript..."}
-                                    </p>
-                                </div>
+                                <SourcePreview contentId={contentId} title="Transcript Preview" />
                             </div>
                         )}
                         {content.source_type === 'pdf' && (
@@ -189,12 +184,7 @@ function Dashboard({ contentId }: { contentId: string }) {
                                     <FileText className="h-8 w-8 text-muted-foreground/50" />
                                     {content.page_count && <span className="text-xs text-muted-foreground">{content.page_count} Pages</span>}
                                 </div>
-                                <div className="flex-1">
-                                    <h3 className="font-semibold mb-2">Document Preview</h3>
-                                    <p className="text-sm text-muted-foreground line-clamp-4 leading-relaxed whitespace-pre-wrap">
-                                        {content.raw_text ? content.raw_text.substring(0, 400) : "Extracting text..."}
-                                    </p>
-                                </div>
+                                <SourcePreview contentId={contentId} title="Document Preview" />
                             </div>
                         )}
                     </CardContent>
@@ -208,17 +198,17 @@ function Dashboard({ contentId }: { contentId: string }) {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                     <Card className="glass p-6">
                         <h3>Flashcards</h3>
-                        <p>{flashcardCount === null ? "Deck unavailable" : `${flashcardCount} cards in deck`}</p>
+                        <p>{flashcardCount} cards in deck</p>
                     </Card>
                     <Card className="glass p-6">
                         <h3>Quiz</h3>
-                        <p>{!studyProgress ? "Score unavailable" : studyProgress.quiz_attempts
-                            ? `Best score ${studyProgress.quiz_score}% across ${studyProgress.quiz_attempts} attempt${studyProgress.quiz_attempts === 1 ? "" : "s"}`
+                        <p>{progress.quiz_attempts
+                            ? `Best score ${progress.quiz_score}% across ${progress.quiz_attempts} attempt${progress.quiz_attempts === 1 ? "" : "s"}`
                             : "No saved attempts"}</p>
                     </Card>
                     <Card className="glass p-6">
                         <h3>Chat AI</h3>
-                        <p>{chatCount === null ? "History unavailable" : `${chatCount} saved questions`}</p>
+                        <p>{chatCount} saved questions</p>
                     </Card>
                 </div>
             </section>
@@ -247,9 +237,7 @@ function Dashboard({ contentId }: { contentId: string }) {
                             </CardDescription>
                         </CardHeader>
                         <div className="p-6 pt-0 relative mt-auto">
-                            {flashcardCount === null ? (
-                                <Button variant="outline" onClick={() => location.reload()}>Unavailable. Retry</Button>
-                            ) : hasFlashcards ? (
+                            {hasFlashcards ? (
                                 <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white transition-colors">
                                     Start Flashcards <Play className="w-4 h-4 ml-2 fill-current" />
                                 </Button>
@@ -284,9 +272,7 @@ function Dashboard({ contentId }: { contentId: string }) {
                             </CardDescription>
                         </CardHeader>
                         <div className="p-6 pt-0 relative mt-auto">
-                            {quizCount === null ? (
-                                <Button variant="outline" onClick={() => location.reload()}>Unavailable. Retry</Button>
-                            ) : hasQuiz ? (
+                            {hasQuiz ? (
                                 <Button className="w-full bg-green-600 hover:bg-green-700 text-white transition-colors">
                                     Take Quiz <Play className="w-4 h-4 ml-2 fill-current" />
                                 </Button>

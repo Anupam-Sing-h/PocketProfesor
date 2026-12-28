@@ -6,7 +6,8 @@ from app.main import app
 
 
 @pytest.mark.parametrize("route", [
-    "/contents", "/contents/id", "/content-summaries", "/flashcards/id", "/quiz/id", "/chat/history/id",
+    "/contents", "/contents/id", "/contents/id/preview", "/contents/id/summary", "/study-overview/id",
+    "/content-summaries", "/flashcards/id", "/quiz/id", "/chat/history/id",
     "/study-progress/id",
 ])
 def test_missing_session_cannot_read_private_routes(route):

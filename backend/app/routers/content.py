@@ -165,6 +165,23 @@ async def list_content_summaries(limit: Annotated[int | None, Query(ge=1, le=100
     return {"contents": query.execute().data}
 
 
+@router.get("/contents/{content_id}/preview")
+async def get_content_preview(content_id: str):
+    rows = supabase.table("contents").select("raw_text").eq("id", content_id).execute().data
+    if not rows:
+        raise PublicError(404, "Content not found")
+    return {"text": rows[0]["raw_text"][:400]}
+
+
+@router.get("/contents/{content_id}/summary", response_model=ContentSummaryResponse)
+async def get_content_summary(content_id: str):
+    fields = ",".join(ContentSummaryResponse.model_fields)
+    rows = supabase.table("contents").select(fields).eq("id", content_id).execute().data
+    if not rows:
+        raise PublicError(404, "Content not found")
+    return rows[0]
+
+
 @router.get("/contents/{content_id}", response_model=ContentResponse)
 async def get_content(content_id: str):
     """Get a specific content item."""

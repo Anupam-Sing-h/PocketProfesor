@@ -79,6 +79,14 @@ export interface StudyProgress {
     last_studied: string;
 }
 
+export interface StudyOverview {
+    content: ContentSummary;
+    flashcard_count: number;
+    quiz_count: number;
+    chat_count: number;
+    progress: Omit<StudyProgress, "last_studied">;
+}
+
 // ─── API Response ───
 export interface ApiResponse<T> {
     data: T;
