@@ -92,6 +92,34 @@ def test_content_lookup_returns_the_requested_row(client, monkeypatch):
     assert response.json()["title"] == "Requested"
 
 
+def test_content_summaries_select_metadata_and_apply_limit(client, monkeypatch):
+    record = {
+        "id": "lesson", "title": "Synthetic lesson", "source_type": "pdf",
+        "status": "ready", "created_at": "2026-01-01T00:00:00", "raw_text": "Private document text",
+    }
+    query = Mock()
+    query.select.return_value = query
+    query.order.return_value = query
+    query.limit.return_value = query
+    query.execute.return_value = FakeResult([record])
+    database = Mock()
+    database.table.return_value = query
+    monkeypatch.setattr(content, "supabase", database)
+
+    response = client.get("/content-summaries?limit=3")
+
+    assert response.status_code == 200
+    assert response.json()["contents"][0]["id"] == "lesson"
+    assert "raw_text" not in response.json()["contents"][0]
+    query.select.assert_called_once_with("id,title,source_type,status,thumbnail_url,page_count,duration,created_at")
+    query.limit.assert_called_once_with(3)
+
+
+@pytest.mark.parametrize("limit", ["0", "101", "invalid"])
+def test_content_summaries_reject_invalid_limits(client, limit):
+    assert client.get(f"/content-summaries?limit={limit}").status_code == 422
+
+
 def test_generated_flashcards_return_stored_ids(client, monkeypatch):
     lesson = "Plants use light energy to make sugars."
     front, back = "What powers photosynthesis?", "Light energy."

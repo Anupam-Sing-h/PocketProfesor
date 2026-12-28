@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 import type {
     Content,
+    ContentSummary,
     FlashcardSet,
     Quiz,
     QuizEvaluation,
@@ -224,6 +225,11 @@ class ApiClient {
 
     async getContents(signal?: AbortSignal) {
         return this.request<{ contents: Content[] }>("/contents", { signal });
+    }
+
+    async getContentSummaries({ limit, signal }: { limit?: number; signal?: AbortSignal } = {}) {
+        const query = limit === undefined ? "" : `?${new URLSearchParams({ limit: String(limit) })}`;
+        return this.request<{ contents: ContentSummary[] }>(`/content-summaries${query}`, { signal });
     }
 
     async getContent(id: string, signal?: AbortSignal) {

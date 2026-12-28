@@ -25,12 +25,10 @@ class ProcessVideoResponse(BaseModel):
     status: str
 
 
-class ContentResponse(BaseModel):
+class ContentSummaryResponse(BaseModel):
     id: str
     title: str
     source_type: str
-    source_url: Optional[str] = None
-    raw_text: str
     status: str
     thumbnail_url: Optional[str] = None
     page_count: Optional[int] = None
@@ -38,8 +36,17 @@ class ContentResponse(BaseModel):
     created_at: datetime
 
 
+class ContentResponse(ContentSummaryResponse):
+    source_url: Optional[str] = None
+    raw_text: str
+
+
 class ContentListResponse(BaseModel):
     contents: List[ContentResponse]
+
+
+class ContentSummaryListResponse(BaseModel):
+    contents: List[ContentSummaryResponse]
 
 
 # ─── Flashcards ───

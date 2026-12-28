@@ -15,19 +15,19 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { PageLoading } from "@/components/ui/page-loading";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import type { Content } from "@/types";
+import type { ContentSummary } from "@/types";
 
 export default function LibraryPage() {
     const router = useRouter();
 
-    const [contents, setContents] = useState<Content[]>([]);
+    const [contents, setContents] = useState<ContentSummary[]>([]);
     const [isLoading, setIsLoading] = useState(true);
 
     const [searchQuery, setSearchQuery] = useState("");
     const [debouncedQuery, setDebouncedQuery] = useState("");
     const [activeTab, setActiveTab] = useState("all");
 
-    const [contentToDelete, setContentToDelete] = useState<Content | null>(null);
+    const [contentToDelete, setContentToDelete] = useState<ContentSummary | null>(null);
     const deleteTrigger = useRef<HTMLButtonElement | null>(null);
     const libraryHeading = useRef<HTMLHeadingElement | null>(null);
     const [isDeleting, setIsDeleting] = useState(false);
@@ -39,7 +39,7 @@ export default function LibraryPage() {
         let timer: ReturnType<typeof setTimeout>;
         async function refresh() {
             try {
-                const response = await api.getContents(controller.signal);
+                const response = await api.getContentSummaries({ signal: controller.signal });
                 if (controller.signal.aborted) return;
                 setUnavailable(false);
                 setContents(response.contents);

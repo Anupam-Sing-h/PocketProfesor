@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, File, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, Query, Request, UploadFile
 
 from app.config import settings
 from app.database import AccountRoute, supabase
@@ -10,6 +10,8 @@ from app.limits import check_transcript_size
 from app.models.schemas import (
     ContentListResponse,
     ContentResponse,
+    ContentSummaryListResponse,
+    ContentSummaryResponse,
     ProcessVideoRequest,
     ProcessVideoResponse,
     ProcessVideoWithTranscriptRequest,
@@ -152,6 +154,15 @@ async def list_contents():
     """List all processed content."""
     result = supabase.table("contents").select("*").order("created_at", desc=True).execute()
     return {"contents": result.data}
+
+
+@router.get("/content-summaries", response_model=ContentSummaryListResponse)
+async def list_content_summaries(limit: Annotated[int | None, Query(ge=1, le=100)] = None):
+    fields = ",".join(ContentSummaryResponse.model_fields)
+    query = supabase.table("contents").select(fields).order("created_at", desc=True).order("id", desc=True)
+    if limit is not None:
+        query = query.limit(limit)
+    return {"contents": query.execute().data}
 
 
 @router.get("/contents/{content_id}", response_model=ContentResponse)

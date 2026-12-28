@@ -1,15 +1,18 @@
 // ─── Content ───
-export interface Content {
+export interface ContentSummary {
     id: string;
     title: string;
     source_type: "youtube" | "pdf";
-    source_url: string;
-    raw_text: string;
     status: "processing" | "ready" | "error";
     created_at: string;
-    thumbnail_url?: string;
-    page_count?: number;
-    duration?: string;
+    thumbnail_url?: string | null;
+    page_count?: number | null;
+    duration?: string | null;
+}
+
+export interface Content extends ContentSummary {
+    source_url: string | null;
+    raw_text: string;
 }
 
 // ─── Flashcard ───

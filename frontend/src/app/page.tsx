@@ -13,7 +13,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { toast } from "sonner";
 import { synthetic, pdfBytes, pdfMiB } from "@/lib/profile";
 import { api, ApiError } from "@/lib/api";
-import type { Content } from "@/types";
+import type { ContentSummary } from "@/types";
 
 export default function HomePage() {
   const router = useRouter();
@@ -29,7 +29,7 @@ export default function HomePage() {
   const submittingPdf = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [recentUploads, setRecentUploads] = useState<Content[] | null>(null);
+  const [recentUploads, setRecentUploads] = useState<ContentSummary[] | null>(null);
   const [isLoadingUploads, setIsLoadingUploads] = useState(true);
 
   useEffect(() => {
@@ -48,10 +48,8 @@ export default function HomePage() {
   const fetchRecentUploads = async () => {
     setIsLoadingUploads(true);
     try {
-      const response = await api.getContents();
-      // Assuming API returns all contents in ascending/descending order
-      // Just slice the first 3
-      setRecentUploads(response.contents.slice(0, 3));
+      const response = await api.getContentSummaries({ limit: 3 });
+      setRecentUploads(response.contents);
     } catch {
       setRecentUploads(null);
     } finally {

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as chat } from "@/app/api/chat/route";
 import { GET as getHistory, DELETE as deleteHistory } from "@/app/api/chat/history/[id]/route";
 import { GET as getContents } from "@/app/api/contents/route";
+import { GET as getContentSummaries } from "@/app/api/content-summaries/route";
 import { GET as getContent, DELETE as deleteContent } from "@/app/api/contents/[id]/route";
 import { GET as getFlashcards } from "@/app/api/flashcards/[id]/route";
 import { POST as generateFlashcards } from "@/app/api/generate-flashcards/route";
@@ -43,6 +44,7 @@ describe("Next.js API proxy", () => {
 
     const requests = [
         ["GET", "/contents", getContents],
+        ["GET", "/content-summaries?limit=3", getContentSummaries],
         ["GET", "/contents/doc", getContent],
         ["DELETE", "/contents/doc", deleteContent],
         ["GET", "/chat/history/doc", getHistory],
