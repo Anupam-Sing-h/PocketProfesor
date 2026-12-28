@@ -1,9 +1,11 @@
 import { expect, it, vi } from "vitest";
-import { clearExpiredSession, getAccessToken, signIn, signOut, subscribeToSession } from "@/lib/session";
+import { clearExpiredSession, getAccessToken, getSessionNotice, signIn, signOut, subscribeToSession } from "@/lib/session";
 import { fixtureToken, installFixtureSession } from "./session-fixture";
 
-it("stores only the access token after password sign-in", async () => {
-    const { storage } = installFixtureSession(null);
+it("stores only the access token and clears the expiry notice after password sign-in", async () => {
+    const { storage } = installFixtureSession(fixtureToken(1));
+    clearExpiredSession();
+    expect(getSessionNotice()).toBe("expired");
     const token = fixtureToken();
     const send = vi.fn().mockResolvedValue(Response.json({ access_token: token, refresh_token: "unused", user: {} }));
     vi.stubGlobal("fetch", send);
@@ -13,19 +15,23 @@ it("stores only the access token after password sign-in", async () => {
     await signIn("fixture@example.invalid", "fixture-password");
 
     expect(getAccessToken()).toBe(token);
+    expect(getSessionNotice()).toBeNull();
     expect([...storage.values()]).toEqual([token]);
     expect(String(send.mock.calls[0][0])).toBe("http://localhost:54321/auth/v1/token?grant_type=password");
 });
 
-it("clears expired access tokens and notifies subscribers", () => {
-    const { storage } = installFixtureSession(fixtureToken(1));
+it("clears expired access tokens, leaves the expiry notice, and notifies subscribers", () => {
+    installFixtureSession(fixtureToken(1));
     const listener = vi.fn();
     const unsubscribe = subscribeToSession(listener);
 
     expect(getAccessToken()).toBeNull();
     clearExpiredSession();
 
-    expect(storage.size).toBe(0);
+    expect(getAccessToken()).toBeNull();
+    expect(getSessionNotice()).toBe("expired");
+    clearExpiredSession();
+    expect(getSessionNotice()).toBe("expired");
     expect(listener).toHaveBeenCalledTimes(1);
     unsubscribe();
 });
@@ -44,4 +50,5 @@ it("clears the browser session before signing out upstream", () => {
 
     expect(send).toHaveBeenCalledTimes(1);
     expect(window.location.replace).toHaveBeenCalledWith("/");
+    expect(getSessionNotice()).toBeNull();
 });

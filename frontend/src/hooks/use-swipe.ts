@@ -10,8 +10,15 @@ export function swipeDistance(start: Point, end: Point) {
 
 export function useSwipe(onSwipeLeft: () => void, onSwipeRight: () => void, deck: unknown) {
     const start = useRef<{ point: Point; deck: unknown } | null>(null);
+    const swiped = useRef(false);
 
     return {
+        onPointerDown() {
+            swiped.current = false;
+        },
+        onClickCapture(event: React.MouseEvent) {
+            if (swiped.current && event.detail > 0) event.stopPropagation();
+        },
         onTouchStart(event: React.TouchEvent) {
             start.current = event.touches.length === 1 ? { point: event.touches[0], deck } : null;
         },
@@ -24,7 +31,7 @@ export function useSwipe(onSwipeLeft: () => void, onSwipeRight: () => void, deck
             if (!origin || origin.deck !== deck || !event.changedTouches.length) return;
             const distance = swipeDistance(origin.point, event.changedTouches[0]);
             if (!distance) return;
-            event.preventDefault();
+            swiped.current = true;
             if (distance > 0) onSwipeLeft();
             else onSwipeRight();
         },

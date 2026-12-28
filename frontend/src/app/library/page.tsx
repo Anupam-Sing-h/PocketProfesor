@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { synthetic } from "@/lib/profile";
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Search, Library as LibraryIcon, Youtube, FileText, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -27,6 +28,8 @@ export default function LibraryPage() {
     const [activeTab, setActiveTab] = useState("all");
 
     const [contentToDelete, setContentToDelete] = useState<Content | null>(null);
+    const deleteTrigger = useRef<HTMLButtonElement | null>(null);
+    const libraryHeading = useRef<HTMLHeadingElement | null>(null);
     const [isDeleting, setIsDeleting] = useState(false);
 
     const [unavailable, setUnavailable] = useState(false);
@@ -90,14 +93,14 @@ export default function LibraryPage() {
         <div className="mx-auto max-w-6xl space-y-8 pb-12 pt-6 px-4 md:px-6">
             <div className="flex flex-col md:flex-row gap-4 items-start md:items-center justify-between">
                 <div>
-                    <h1 className="text-3xl font-bold tracking-tight">Content Library</h1>
+                    <h1 ref={libraryHeading} tabIndex={-1} className="text-3xl font-bold tracking-tight">Content Library</h1>
                     <p className="text-muted-foreground mt-1 text-sm">Manage and review your processed materials</p>
                 </div>
             </div>
 
-            <div className="flex flex-col md:flex-row gap-4 justify-between items-center bg-card p-4 rounded-xl border shadow-sm">
-                <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full md:w-auto">
-                    <TabsList className="grid w-full grid-cols-3 md:w-auto md:flex">
+            <div className="flex flex-col lg:flex-row gap-4 justify-between items-center bg-card p-4 rounded-xl border shadow-sm">
+                <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full lg:w-auto">
+                    <TabsList className="grid w-full grid-cols-3 lg:w-auto lg:flex">
                         <TabsTrigger value="all">All Content</TabsTrigger>
                         <TabsTrigger value="youtube" className="flex gap-2">
                             <Youtube className="h-4 w-4" />
@@ -110,7 +113,7 @@ export default function LibraryPage() {
                     </TabsList>
                 </Tabs>
 
-                <div className="relative w-full md:w-72">
+                <div className="relative w-full lg:w-72">
                     <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                     <Input
                         placeholder="Search content..."
@@ -151,29 +154,13 @@ export default function LibraryPage() {
                             key={content.id}
                             className="glass group relative flex flex-col overflow-hidden transition-all duration-300 hover:glow-border hover:shadow-lg hover:-translate-y-1"
                         >
-                            <div className="absolute inset-0 bg-gradient-to-br from-primary/5 to-transparent opacity-0 transition-opacity group-hover:opacity-100" />
-
-                            <div
-                                className="absolute right-3 top-3 z-10 opacity-0 transition-opacity group-hover:opacity-100"
+                            <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-primary/5 to-transparent opacity-0 transition-opacity group-hover:opacity-100" />
+                            <Link
+                                href={`/study/${content.id}`}
+                                aria-labelledby={`library-lesson-${content.id}`}
+                                className="relative flex flex-1 flex-col rounded-xl p-5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                             >
-                                <Button
-                                    variant="destructive"
-                                    size="icon"
-                                    className="h-8 w-8 rounded-full shadow-md backdrop-blur-md bg-destructive/80 hover:bg-destructive"
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        setContentToDelete(content);
-                                    }}
-                                >
-                                    <Trash2 className="h-4 w-4" />
-                                </Button>
-                            </div>
-
-                            <div
-                                className="flex-1 p-5 cursor-pointer flex flex-col"
-                                onClick={() => router.push(`/study/${content.id}`)}
-                            >
-                                <div className="mb-4 flex items-center justify-between">
+                                <div className="mb-4 flex items-center justify-between pr-9">
                                     <div className={`flex h-12 w-12 items-center justify-center rounded-xl shadow-inner ${content.source_type === 'youtube' ? 'bg-red-500/10 text-red-500' : 'bg-blue-500/10 text-blue-500'}`}>
                                         {content.source_type === 'youtube' ? <Youtube className="h-6 w-6" /> : <FileText className="h-6 w-6" />}
                                     </div>
@@ -187,7 +174,7 @@ export default function LibraryPage() {
                                     </div>
                                 </div>
 
-                                <h3 className="font-semibold text-lg leading-tight mb-2 line-clamp-2 text-foreground group-hover:text-primary transition-colors">
+                                <h3 id={`library-lesson-${content.id}`} className="font-semibold text-lg leading-tight mb-2 line-clamp-2 text-foreground group-hover:text-primary transition-colors">
                                     {content.title}
                                 </h3>
 
@@ -232,7 +219,19 @@ export default function LibraryPage() {
                                         </div>
                                     </div>
                                 )}
-                            </div>
+                            </Link>
+                            <Button
+                                variant="destructive"
+                                size="icon"
+                                className="absolute right-3 top-3 z-10 h-8 w-8 rounded-full bg-destructive/80 shadow-md backdrop-blur-md hover:bg-destructive focus-visible:ring-2 md:opacity-0 md:transition-opacity md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+                                aria-label={`Delete ${content.title}`}
+                                onClick={(event) => {
+                                    deleteTrigger.current = event.currentTarget;
+                                    setContentToDelete(content);
+                                }}
+                            >
+                                <Trash2 aria-hidden="true" className="h-4 w-4" />
+                            </Button>
                         </Card>
                     ))}
                 </div>
@@ -240,7 +239,11 @@ export default function LibraryPage() {
 
             {/* Delete Confirmation Dialog */}
             <Dialog open={!!contentToDelete} onOpenChange={(open) => !open && setContentToDelete(null)}>
-                <DialogContent className="sm:max-w-md">
+                <DialogContent className="sm:max-w-md" onCloseAutoFocus={(event) => {
+                    event.preventDefault();
+                    (deleteTrigger.current?.isConnected ? deleteTrigger.current : libraryHeading.current)?.focus();
+                    deleteTrigger.current = null;
+                }}>
                     <DialogHeader>
                         <DialogTitle>Delete Content</DialogTitle>
                         <DialogDescription>

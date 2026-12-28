@@ -31,7 +31,7 @@ export default function RootLayout({
             <TooltipProvider>
               <SidebarProvider>
                 <AppSidebar />
-                <main className="flex-1 flex flex-col min-h-svh">
+                <main className="flex-1 min-w-0 flex flex-col min-h-svh">
                   <Header />
                   <div className="flex-1 p-6 page-enter">{children}</div>
                 </main>

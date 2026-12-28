@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
+import { getSessionNotice } from "@/lib/session";
 import { toast } from "sonner";
 import { fixtureToken, installFixtureSession } from "./session-fixture";
 
@@ -40,14 +41,26 @@ describe("API session", () => {
     });
 
     it("clears a rejected session and prevents further protected requests", async () => {
-        const { storage } = installFixtureSession();
+        installFixtureSession();
         const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
         vi.stubGlobal("fetch", fetchMock);
 
         await expect(api.getContents()).rejects.toMatchObject({ status: 401 });
         await expect(api.getContents()).rejects.toMatchObject({ status: 401 });
-        expect(storage.size).toBe(0);
+        expect(getSessionNotice()).toBe("ended");
         expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not replace the current session with a notice from a stale rejection", async () => {
+        const { storage } = installFixtureSession();
+        const delayed = Promise.withResolvers<Response>();
+        vi.stubGlobal("fetch", vi.fn(() => delayed.promise));
+        const pending = api.getContents();
+
+        storage.set("pocketprofessor.accessToken", fixtureToken(undefined, "different-user"));
+        delayed.resolve(new Response(null, { status: 401 }));
+        await expect(pending).rejects.toMatchObject({ status: 401 });
+        expect(getSessionNotice()).toBeNull();
     });
 
     it("shows rate limits and sends a different UUID on each import", async () => {
@@ -56,7 +69,7 @@ describe("API session", () => {
         vi.stubGlobal("fetch", fetchMock);
 
         await expect(api.processVideo("https://youtu.be/abcdefghijk")).rejects.toMatchObject({
-            status: 429, message: "Usage limit reached. Please try again in 15 seconds.",
+            status: 429, message: "Study requests are limited right now. Try again in 15 seconds.",
         });
         await expect(api.processPdf(new File([], "test.pdf"))).rejects.toMatchObject({ status: 429 });
         const keys = fetchMock.mock.calls.map(([, { headers }]) => new Headers(headers).get("Idempotency-Key"));

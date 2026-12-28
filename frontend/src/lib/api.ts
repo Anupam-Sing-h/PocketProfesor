@@ -6,7 +6,7 @@ import type {
     QuizEvaluation,
     ChatMessage,
 } from "@/types";
-import { clearExpiredSession, clearSession, getAccessToken, localSessionOwner, signInRequired } from "@/lib/session";
+import { accessTokenExpiresAt, clearExpiredSession, clearSession, getAccessToken, localSessionOwner, signInRequired } from "@/lib/session";
 import { isPdfUploadId, pdfUploadFingerprint, readPdfUploads, savePdfUpload } from "@/lib/pdf-uploads";
 import { pdfBytes, pdfMiB } from "@/lib/profile";
 
@@ -62,7 +62,7 @@ async function sessionFetch(endpoint: string, options: RequestInit) {
     }, options);
 
     if (response.status === 401) {
-        clearSession(token);
+        clearSession(token, accessTokenExpiresAt(token) <= Date.now() ? "expired" : "ended");
         void response.body?.cancel().catch(() => undefined);
         throw new ApiError(401, signInRequired);
     }
@@ -76,14 +76,16 @@ async function sessionFetch(endpoint: string, options: RequestInit) {
         const error = await response.json().catch(() => null);
         checkSession();
         const retryAfter = response.headers.get("Retry-After");
-        const retryMessage = retryAfter && /^[0-9]+$/.test(retryAfter) && Number(retryAfter) > 0
-            ? ` Please try again in ${retryAfter} seconds.`
-            : " Please try again later.";
         let detail = typeof error?.detail === "string" ? error.detail : `HTTP ${response.status}`;
         if (response.status === 429) {
-            detail = response.headers.has("X-Usage-Reset")
-                ? "The daily study limit has been reached. Please try again after midnight UTC."
-                : `Usage limit reached.${retryMessage}`;
+            if (response.headers.has("X-Usage-Reset")) {
+                detail = "Daily study limit reached. New requests can start after midnight UTC.";
+            } else {
+                const seconds = Number(retryAfter);
+                detail = retryAfter && /^[0-9]+$/.test(retryAfter) && Number.isSafeInteger(seconds) && seconds > 0
+                    ? `Study requests are limited right now. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`
+                    : "Study requests are limited right now. Try again shortly.";
+            }
         }
         throw new ApiError(response.status, detail, typeof error?.error_code === "string" ? error.error_code : undefined);
     }

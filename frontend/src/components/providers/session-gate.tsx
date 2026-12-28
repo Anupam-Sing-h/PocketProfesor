@@ -10,12 +10,14 @@ import {
     accessTokenExpiresAt,
     clearExpiredSession,
     getAccessToken,
+    getSessionNotice,
     signIn,
     subscribeToSession,
 } from "@/lib/session";
 
 export function SessionGate({ children }: { children: ReactNode }) {
     const token = useSyncExternalStore(subscribeToSession, getAccessToken, () => null);
+    const notice = useSyncExternalStore(subscribeToSession, getSessionNotice, () => null);
 
     useLayoutEffect(() => {
         clearExpiredSession();
@@ -43,10 +45,10 @@ export function SessionGate({ children }: { children: ReactNode }) {
         };
     }, [token]);
 
-    return token ? <Fragment key={token}>{children}</Fragment> : <SignIn />;
+    return token ? <Fragment key={token}>{children}</Fragment> : <SignIn notice={notice} />;
 }
 
-function SignIn() {
+function SignIn({ notice }: { notice: ReturnType<typeof getSessionNotice> }) {
     const [error, setError] = useState("");
     const [pending, setPending] = useState(false);
 
@@ -71,7 +73,13 @@ function SignIn() {
                     <CardTitle className="text-xl">Sign in to PocketProfesor</CardTitle>
                 </CardHeader>
                 <CardContent>
-                    <form className="space-y-4" onSubmit={submit}>
+                    {notice && (
+                        <p id="session-notice" role="alert" className="mb-4 text-sm text-muted-foreground">
+                            {notice === "expired" ? "Your session expired." : "Your session ended."} Sign in again to continue.
+                            {" "}If you were uploading a PDF, reselect the original file in this tab after signing in.
+                        </p>
+                    )}
+                    <form className="space-y-4" onSubmit={submit} aria-describedby={notice ? "session-notice" : undefined}>
                         <div className="space-y-2">
                             <Label htmlFor="email">Email</Label>
                             <Input id="email" name="email" type="email" autoComplete="username" required />

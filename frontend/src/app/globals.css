@@ -176,6 +176,12 @@
   transform: rotateY(180deg);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .flip-card-inner {
+    transition: none;
+  }
+}
+
 /* ─── Page Transition Animations ─── */
 @keyframes fadeInUp {
   from {
@@ -225,8 +231,10 @@ button:active:not(:disabled) {
   }
 }
 
-.chat-message-enter {
-  animation: slideInMessage 0.3s ease-out;
+@media (prefers-reduced-motion: no-preference) {
+  .chat-message-enter {
+    animation: slideInMessage 0.3s ease-out;
+  }
 }
 
 /* ─── Theme Toggle Animation ─── */

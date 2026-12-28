@@ -1,71 +1,47 @@
 "use client";
 
+import { useId, type ComponentProps } from "react";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
 import type { Flashcard } from "@/types";
 
-interface FlipCardProps {
+interface FlipCardProps extends ComponentProps<"button"> {
     flashcard: Flashcard;
     isFlipped: boolean;
-    onFlip: () => void;
-    className?: string;
 }
 
-export function FlipCard({ flashcard, isFlipped, onFlip, className }: FlipCardProps) {
-    const getDifficultyColor = (difficulty: string) => {
-        switch (difficulty) {
-            case "easy": return "bg-green-500/10 text-green-500 border-green-500/20";
-            case "medium": return "bg-yellow-500/10 text-yellow-500 border-yellow-500/20";
-            case "hard": return "bg-red-500/10 text-red-500 border-red-500/20";
-            default: return "bg-primary/10 text-primary border-primary/20";
-        }
-    };
+export function FlipCard({ flashcard, isFlipped, className, ...buttonProps }: FlipCardProps) {
+    const id = useId();
+    const faceClass = "col-start-1 row-start-1 glass flex flex-col gap-5 p-4 sm:p-8 rounded-2xl border-2 group-hover:glow-border";
 
     return (
-        <div
-            className={cn("flip-card w-full h-[350px] md:h-[400px] cursor-pointer group", className)}
-            role="button"
-            tabIndex={0}
+        <button
+            {...buttonProps}
+            type="button"
+            className={cn("flip-card touch-pan-y w-full rounded-2xl cursor-pointer group focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring", className)}
+            aria-label="Flip flashcard"
             aria-pressed={isFlipped}
-            onKeyDown={event => {
-                if (event.key === " " || event.key === "Enter") {
-                    event.preventDefault();
-                    if (!event.repeat) onFlip();
-                }
-            }}
-            onClick={onFlip}
+            aria-describedby={isFlipped ? `${id}-answer` : `${id}-question`}
+            aria-keyshortcuts="ArrowLeft ArrowRight"
         >
-            <div className={cn("flip-card-inner relative w-full h-full", isFlipped && "flipped")}>
-                {/* Front */}
-                <Card aria-hidden={isFlipped} className="flip-card-front absolute inset-0 w-full h-full glass flex flex-col items-center justify-center p-8 text-center transition-all group-hover:glow-border border-2">
-                    <div className="absolute top-4 left-4">
-                        <Badge variant="outline" className="text-xs uppercase bg-background/50">Question</Badge>
-                    </div>
-                    <div className="absolute top-4 right-4">
-                        <Badge variant="outline" className={cn("capitalize", getDifficultyColor(flashcard.difficulty))}>
-                            {flashcard.difficulty}
-                        </Badge>
-                    </div>
-
-                    <h3 className="text-2xl md:text-3xl font-medium leading-relaxed">{flashcard.front}</h3>
-
-                    <div className="absolute bottom-6 flex flex-col items-center text-muted-foreground animate-pulse">
-                        <span className="text-sm">Click or press Space to reveal</span>
-                    </div>
-                </Card>
-
-                {/* Back */}
-                <Card aria-hidden={!isFlipped} className="flip-card-back absolute inset-0 w-full h-full glass flex flex-col items-center justify-center p-8 text-center transition-all group-hover:glow-border border-2 border-primary/30">
-                    <div className="absolute top-4 left-4">
-                        <Badge variant="outline" className="text-xs uppercase bg-primary/10 text-primary border-primary/30">Answer</Badge>
-                    </div>
-
-                    <div className="overflow-y-auto max-h-[80%] w-full px-4 scrollbar-thin">
-                        <p className="text-xl md:text-2xl leading-relaxed text-foreground/90">{flashcard.back}</p>
-                    </div>
-                </Card>
-            </div>
-        </div>
+            <span className={cn("flip-card-inner pointer-events-none grid min-h-64 sm:min-h-80 w-full", isFlipped && "flipped")}>
+                <span aria-hidden={isFlipped} className={cn("flip-card-front", faceClass)}>
+                    <span className="flex justify-between gap-2 text-xs text-muted-foreground">
+                        <span>Question</span>
+                        <span className="capitalize">{flashcard.difficulty}</span>
+                    </span>
+                    <span id={`${id}-question`} className="my-auto text-xl sm:text-3xl leading-relaxed [overflow-wrap:anywhere]">
+                        {flashcard.front}
+                    </span>
+                    <span className="text-sm text-muted-foreground">Tap or press Space to reveal</span>
+                </span>
+                <span aria-hidden={!isFlipped} className={cn("flip-card-back border-primary/30", faceClass)}>
+                    <span className="text-left text-xs text-primary">Answer</span>
+                    <span id={`${id}-answer`} className="my-auto text-xl sm:text-2xl leading-relaxed [overflow-wrap:anywhere]">
+                        {flashcard.back}
+                    </span>
+                    <span className="text-sm text-muted-foreground">Tap or press Space for the question</span>
+                </span>
+            </span>
+        </button>
     );
 }

@@ -1,4 +1,5 @@
 const tokenKey = "pocketprofessor.accessToken";
+const noticeKey = "pocketprofessor.sessionNotice";
 const sessionEvent = "pocketprofessor:session";
 
 export const signInRequired = "Please sign in to continue.";
@@ -32,20 +33,27 @@ export function getAccessToken() {
     return token && accessTokenExpiresAt(token) > Date.now() ? token : null;
 }
 
+export function getSessionNotice() {
+    const notice = typeof window === "undefined" ? null : window.sessionStorage.getItem(noticeKey);
+    return notice === "expired" || notice === "ended" ? notice : null;
+}
+
 export function subscribeToSession(listener: () => void) {
     window.addEventListener(sessionEvent, listener);
     return () => window.removeEventListener(sessionEvent, listener);
 }
 
-export function clearSession(expectedToken: string) {
+export function clearSession(expectedToken: string, notice?: "expired" | "ended") {
     if (storedToken() !== expectedToken) return;
     window.sessionStorage.removeItem(tokenKey);
+    if (notice) window.sessionStorage.setItem(noticeKey, notice);
+    else window.sessionStorage.removeItem(noticeKey);
     window.dispatchEvent(new Event(sessionEvent));
 }
 
 export function clearExpiredSession() {
     const token = storedToken();
-    if (token && !getAccessToken()) clearSession(token);
+    if (token && !getAccessToken()) clearSession(token, "expired");
 }
 
 export async function signIn(email: string, password: string) {
@@ -70,13 +78,16 @@ export async function signIn(email: string, password: string) {
         throw new Error("Sign-in is unavailable.");
     }
     window.sessionStorage.setItem(tokenKey, token);
+    window.sessionStorage.removeItem(noticeKey);
     window.dispatchEvent(new Event(sessionEvent));
 }
 
 export function signOut() {
     const token = getAccessToken();
+    const stored = storedToken();
+    if (stored) clearSession(stored);
+    else window.sessionStorage.removeItem(noticeKey);
     if (token) {
-        clearSession(token);
         const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
         const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
         if (url && key) {
@@ -88,8 +99,6 @@ export function signOut() {
                 keepalive: true,
             }).catch(() => undefined);
         }
-    } else {
-        clearExpiredSession();
     }
     window.location.replace("/");
 }

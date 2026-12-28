@@ -5,13 +5,12 @@ import { useParams, useRouter } from "next/navigation";
 import { Send, History, Trash2, ArrowLeft, Bot } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger, SheetDescription } from "@/components/ui/sheet";
+import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger, SheetDescription } from "@/components/ui/sheet";
 import { Badge } from "@/components/ui/badge";
 import { ChatBubble } from "@/components/chat/chat-bubble";
 import { TypingIndicator } from "@/components/chat/typing-indicator";
 import { toast } from "sonner";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import type { ChatMessage, Content } from "@/types";
 
 export default function ChatPage() {
@@ -19,6 +18,8 @@ export default function ChatPage() {
     const contentId = params.id as string;
     return <Conversation key={contentId} contentId={contentId} />;
 }
+
+const CHAT_MAX_CHARACTERS = 4000;
 
 function Conversation({ contentId }: { contentId: string }) {
     const router = useRouter();
@@ -32,9 +33,16 @@ function Conversation({ contentId }: { contentId: string }) {
     const [streamingText, setStreamingText] = useState("");
     const [failure, setFailure] = useState<{ turn: ChatMessage; reason: string } | null>(null);
     const [loadingHistory, setLoadingHistory] = useState(true);
+    const [historyFailed, setHistoryFailed] = useState(false);
+    const [historyLoad, setHistoryLoad] = useState(0);
     const [sessionId, setSessionId] = useState<string>("");
 
-    const messagesEndRef = useRef<HTMLDivElement>(null);
+    const transcript = useRef<HTMLDivElement>(null);
+    const composer = useRef<HTMLInputElement>(null);
+    const followReply = useRef(true);
+    const sending = useRef(false);
+    const retry = useRef<HTMLButtonElement>(null);
+    const restoreFocus = useRef(false);
 
     useEffect(() => {
         let active = true;
@@ -43,21 +51,26 @@ function Conversation({ contentId }: { contentId: string }) {
         }).catch(() => {
             if (active) toast.error("Document details are unavailable.");
         });
+        return () => { active = false; };
+    }, [contentId]);
+
+    useEffect(() => {
+        let active = true;
         api.getChatHistory(contentId).then(({ messages }) => {
             if (!active) return;
+            followReply.current = true;
             setAllMessages(messages);
             const latest = messages.at(-1)?.session_id ?? crypto.randomUUID();
             setSessionId(latest);
             setMessages(messages.filter(msg => msg.session_id === latest));
         }).catch(() => {
             if (!active) return;
-            setSessionId(crypto.randomUUID());
-            toast.error("Chat history is unavailable.");
+            setHistoryFailed(true);
         }).finally(() => {
             if (active) setLoadingHistory(false);
         });
         return () => { active = false; };
-    }, [contentId]);
+    }, [contentId, historyLoad]);
 
     const sessions = (() => {
         const map = new Map<string, { id: string, preview: string, date: string, count: number }>();
@@ -81,19 +94,22 @@ function Conversation({ contentId }: { contentId: string }) {
         return Array.from(map.values()).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     })();
 
-    const scrollToBottom = () => {
-        messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-    };
+    useEffect(() => {
+        const element = transcript.current;
+        if (followReply.current && element) element.scrollTop = element.scrollHeight;
+    }, [messages, streamingText, isStreaming, failure]);
 
     useEffect(() => {
-        scrollToBottom();
-    }, [messages, streamingText, isStreaming]);
+        if (isStreaming || !restoreFocus.current) return;
+        restoreFocus.current = false;
+        if (document.activeElement !== document.body && document.activeElement !== composer.current) return;
+        if (failure) retry.current?.focus();
+        else composer.current?.focus({ preventScroll: true });
+    }, [failure, isStreaming]);
 
     const handleSendMessage = async (e: FormEvent) => {
         e.preventDefault();
-        if (!inputValue.trim() || isStreaming || loadingHistory) return;
-
-        const userMessage = inputValue.trim();
+        if (!userMessage || messageTooLong || sending.current || loadingHistory || historyFailed || failure) return;
         setInputValue("");
 
         const newMsg: ChatMessage = {
@@ -108,6 +124,12 @@ function Conversation({ contentId }: { contentId: string }) {
     };
 
     const send = async (turn: ChatMessage) => {
+        if (sending.current || loadingHistory || historyFailed) return;
+        sending.current = true;
+        followReply.current = true;
+        restoreFocus.current = document.activeElement === retry.current ||
+            Boolean(composer.current?.form?.contains(document.activeElement));
+        const conversationId = turn.session_id ?? sessionId;
         setFailure(null);
         setMessages(prev => [...prev, turn]);
         setIsStreaming(true);
@@ -116,7 +138,7 @@ function Conversation({ contentId }: { contentId: string }) {
         try {
             let fullText = "";
             let sources: ChatMessage["sources"] = [];
-            for await (const event of api.chat(contentId, turn.message, sessionId, turn.id)) {
+            for await (const event of api.chat(contentId, turn.message, conversationId, turn.id)) {
                 if (event.type === "chunk") {
                     fullText += event.content;
                     setStreamingText(fullText);
@@ -131,15 +153,20 @@ function Conversation({ contentId }: { contentId: string }) {
                 message: fullText,
                 sources,
                 created_at: new Date().toISOString(),
-                session_id: sessionId
+                session_id: conversationId
             };
 
             setMessages(prev => [...prev, assistant]);
             setAllMessages(prev => [...prev, turn, assistant]);
         } catch (error) {
             setMessages(prev => prev.filter(msg => msg.id !== turn.id));
-            setFailure({ turn, reason: error instanceof Error ? error.message : "Connection failed." });
+            if (error instanceof ApiError && error.code === "chat_too_long") {
+                setInputValue(turn.message);
+            } else {
+                setFailure({ turn, reason: error instanceof Error ? error.message : "Connection failed." });
+            }
         } finally {
+            sending.current = false;
             setStreamingText("");
             setIsStreaming(false);
         }
@@ -162,13 +189,16 @@ function Conversation({ contentId }: { contentId: string }) {
     };
 
     const busy = isStreaming || loadingHistory;
+    const canSend = !busy && !historyFailed && !failure;
+    const userMessage = inputValue.trim();
+    const messageTooLong = Array.from(userMessage).length > CHAT_MAX_CHARACTERS;
 
     return (
-        <div className="flex flex-col h-[calc(100vh-80px)] md:h-[calc(100vh-100px)] max-w-5xl mx-auto w-full pt-4 pb-6 px-4">
+        <div className="flex flex-col h-[calc(100dvh-6.5rem)] min-h-80 max-w-5xl mx-auto w-full pt-2 pb-2 sm:p-4">
             {/* Header */}
-            <div className="flex items-center justify-between bg-card border rounded-t-2xl p-4 shadow-sm z-10 glass">
-                <div className="flex items-center gap-4 relative z-10">
-                    <Button variant="ghost" size="icon" onClick={() => router.push(`/study/${contentId}`)} className="shrink-0 group">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 bg-card border rounded-t-2xl p-2 sm:p-4 shadow-sm z-10 glass">
+                <div className="flex flex-1 basis-full sm:basis-0 min-w-0 items-center gap-2 sm:gap-4">
+                    <Button variant="ghost" size="icon" aria-label="Back to study dashboard" onClick={() => router.push(`/study/${contentId}`)} className="size-11 shrink-0 group">
                         <ArrowLeft className="h-5 w-5 transition-transform group-hover:-translate-x-1" />
                     </Button>
                     <div className="overflow-hidden">
@@ -185,40 +215,45 @@ function Conversation({ contentId }: { contentId: string }) {
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                    <Button variant="ghost" size="icon" disabled={busy} onClick={clearHistory} title="Clear Chat">
+                    <Button variant="ghost" size="icon" disabled={busy || historyFailed || (!messages.length && !failure)} onClick={clearHistory} aria-label="Clear chat" className="size-11">
                         <Trash2 className="h-4 w-4 text-muted-foreground hover:text-destructive transition-colors" />
                     </Button>
 
                     <Sheet>
                         <SheetTrigger asChild>
-                            <Button variant="outline" size="sm" disabled={busy} className="flex">
+                            <Button variant="outline" disabled={busy || historyFailed} className="min-h-11">
                                 <History className="h-4 w-4 mr-2" /> History
                             </Button>
                         </SheetTrigger>
-                        <SheetContent className="w-[400px] sm:w-[540px] flex flex-col">
-                            <SheetHeader>
+                        <SheetContent className="w-full sm:max-w-md flex flex-col" showCloseButton={false}>
+                            <SheetHeader className="pr-16">
                                 <SheetTitle>Chat History</SheetTitle>
-                                <SheetDescription className="flex justify-between items-center pr-6">
-                                    <span>Previous sessions for this document.</span>
-                                    <Button size="sm" variant="outline" onClick={() => { setSessionId(crypto.randomUUID()); setMessages([]); setFailure(null); }}>
+                                <SheetDescription>Previous sessions for this document.</SheetDescription>
+                                <SheetClose asChild>
+                                    <Button variant="outline" className="self-start min-h-11" onClick={() => { setSessionId(crypto.randomUUID()); setMessages([]); setFailure(null); }}>
                                         New Chat
                                     </Button>
-                                </SheetDescription>
+                                </SheetClose>
+                                <SheetClose asChild>
+                                    <Button variant="ghost" className="absolute top-2 right-2 min-h-11">Close</Button>
+                                </SheetClose>
                             </SheetHeader>
-                            <ScrollArea className="flex-1 mt-6 -mx-6 px-6">
-                                <div className="space-y-4 pb-6 pt-2">
+                            <div className="flex-1 min-h-0 overflow-y-auto space-y-4 p-4">
                                     {sessions.length === 0 ? (
                                         <p className="text-sm text-muted-foreground text-center py-4">No history yet.</p>
                                     ) : (
                                         sessions.map((sess) => (
+                                            <SheetClose asChild key={sess.id}>
                                             <button
-                                                key={sess.id}
+                                                type="button"
+                                                aria-current={sessionId === sess.id ? "true" : undefined}
                                                 onClick={() => {
                                                     setSessionId(sess.id);
+                                                    followReply.current = true;
                                                     setFailure(null);
                                                     setMessages(allMessages.filter(m => m.session_id === sess.id));
                                                 }}
-                                                className={`w-full text-left p-4 rounded-xl border transition-all hover:bg-muted ${sessionId === sess.id ? 'bg-muted border-primary/50' : 'bg-background'}`}
+                                                className={`w-full text-left p-4 rounded-xl border transition-all hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring ${sessionId === sess.id ? 'bg-muted border-primary/50' : 'bg-background'}`}
                                             >
                                                 <div className="flex justify-between items-start mb-2">
                                                     <span className="text-xs font-medium text-muted-foreground">
@@ -226,23 +261,45 @@ function Conversation({ contentId }: { contentId: string }) {
                                                     </span>
                                                     <Badge variant="outline" className="text-[10px]">{sess.count} msgs</Badge>
                                                 </div>
-                                                <p className="text-sm font-medium line-clamp-2">
+                                                <p className="text-sm font-medium line-clamp-2 [overflow-wrap:anywhere]">
                                                     {sess.preview}
                                                 </p>
                                             </button>
+                                            </SheetClose>
                                         ))
                                     )}
-                                </div>
-                            </ScrollArea>
+                            </div>
                         </SheetContent>
                     </Sheet>
                 </div>
             </div>
 
             {/* Chat Area */}
-            <div className="flex-1 bg-muted/20 border-x relative overflow-hidden flex flex-col">
-                {messages.length === 0 && !busy && !failure && (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center p-8 text-center animate-in fade-in duration-700 overflow-y-auto">
+            <div
+                ref={transcript}
+                role="region"
+                aria-label="Chat transcript"
+                tabIndex={0}
+                onScroll={event => {
+                    const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
+                    followReply.current = scrollHeight - scrollTop - clientHeight < 40;
+                }}
+                className="flex-1 min-h-0 bg-muted/20 border-x overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+            >
+                {loadingHistory && !isStreaming && <p role="status" className="p-4">Loading chat history…</p>}
+                {historyFailed && (
+                    <div className="space-y-2 p-4">
+                        <p role="alert">Chat history is unavailable.</p>
+                        <Button className="min-h-11" onClick={() => {
+                            setHistoryFailed(false);
+                            setLoadingHistory(true);
+                            setHistoryLoad(value => value + 1);
+                            composer.current?.focus({ preventScroll: true });
+                        }}>Retry loading history</Button>
+                    </div>
+                )}
+                {messages.length === 0 && !busy && !failure && !historyFailed && (
+                    <div className="min-h-full flex flex-col items-center justify-center p-4 sm:p-8 text-center">
                         <div className="h-20 w-20 bg-primary/10 rounded-full flex items-center justify-center mb-6">
                             <Bot className="h-10 w-10 text-primary" />
                         </div>
@@ -251,17 +308,23 @@ function Conversation({ contentId }: { contentId: string }) {
                             I&apos;m an AI assistant with deep knowledge of <strong>{content?.title || "this content"}</strong>. Ask me anything to jump-start your learning.
                         </p>
                         <div className="flex flex-col gap-2 w-full max-w-md">
-                            <Button variant="outline" className="justify-start text-left h-auto py-3 px-4 bg-background hover:bg-muted/50 transition-colors" onClick={() => setInputValue("Summarize the main points of this content.")}>
+                            <Button variant="outline" className="justify-start text-left whitespace-normal h-auto min-h-11 py-3 px-4" onClick={() => {
+                                setInputValue("Summarize the main points of this content.");
+                                composer.current?.focus();
+                            }}>
                                 Summarize the main points of this content
                             </Button>
-                            <Button variant="outline" className="justify-start text-left h-auto py-3 px-4 bg-background hover:bg-muted/50 transition-colors" onClick={() => setInputValue("What are the key definitions I should remember?")}>
+                            <Button variant="outline" className="justify-start text-left whitespace-normal h-auto min-h-11 py-3 px-4" onClick={() => {
+                                setInputValue("What are the key definitions I should remember?");
+                                composer.current?.focus();
+                            }}>
                                 What are the key definitions I should remember?
                             </Button>
                         </div>
                     </div>
                 )}
 
-                <ScrollArea className="flex-1 min-h-0">
+                {(messages.length > 0 || isStreaming || failure) && (
                     <div className="flex flex-col gap-6 max-w-4xl mx-auto p-4 md:p-6 pb-4">
                         {messages.map((msg, idx) => (
                             <ChatBubble key={msg.id || idx} message={msg} />
@@ -287,39 +350,46 @@ function Conversation({ contentId }: { contentId: string }) {
                             </div>
                         )}
                         {failure && (
-                            <div role="alert" className="space-y-2">
+                            <div className="space-y-2">
                                 <ChatBubble message={failure.turn} />
-                                <p>Incomplete reply. {failure.reason}</p>
-                                <Button disabled={busy} onClick={() => send(failure.turn)}>Retry</Button>
+                                <p id="chat-reply-error" role="alert">Incomplete reply. {failure.reason}</p>
+                                <Button ref={retry} aria-describedby="chat-reply-error" disabled={busy} className="min-h-11" onClick={() => send(failure.turn)}>Retry reply</Button>
                             </div>
                         )}
-                        <div ref={messagesEndRef} className="h-px bg-transparent" />
                     </div>
-                </ScrollArea>
+                )}
             </div>
 
             {/* Input Area */}
-            <div className="bg-card border rounded-b-2xl p-4 glass relative z-10 shadow-[0_-10px_40px_-15px_rgba(0,0,0,0.1)]">
-                <form onSubmit={handleSendMessage} className="max-w-4xl mx-auto flex items-end gap-3">
-                    <div className="relative flex-1">
+            <div className="bg-card border rounded-b-2xl p-2 sm:p-4 glass relative z-10">
+                <p role="status" className="sr-only">
+                    {isStreaming ? "Generating reply" : !failure && messages.at(-1)?.role === "assistant" ? "Reply ready" : ""}
+                </p>
+                <form onSubmit={handleSendMessage} className="max-w-4xl mx-auto flex items-end gap-2 sm:gap-3">
+                    <div className="flex-1 min-w-0">
                         <Input
+                            ref={composer}
+                            aria-label="Message"
+                            aria-describedby={messageTooLong ? "chat-message-length" : undefined}
+                            aria-invalid={messageTooLong || undefined}
                             value={inputValue}
                             onChange={(e) => setInputValue(e.target.value)}
                             placeholder="Ask a question about this content..."
-                            className="py-6 pl-4 pr-12 rounded-xl border-primary/20 bg-background/50 focus-visible:ring-primary/30 text-base"
-                            disabled={busy}
-                            autoFocus
+                            className="h-12 px-3 rounded-xl border-primary/20 bg-background/50 focus-visible:ring-primary/30 text-base"
+                            readOnly={!canSend}
                         />
                     </div>
                     <Button
                         type="submit"
-                        disabled={!inputValue.trim() || busy}
+                        aria-label="Send message"
+                        disabled={!userMessage || messageTooLong || !canSend}
                         size="icon"
                         className="h-12 w-12 rounded-xl shrink-0 transition-all hover:scale-105 active:scale-95 disabled:hover:scale-100 disabled:opacity-50"
                     >
                         <Send className="h-5 w-5" />
                     </Button>
                 </form>
+                {messageTooLong && <p id="chat-message-length" role="alert" className="mt-2 text-sm">Shorten your message to 4,000 characters or fewer.</p>}
                 <div className="text-center mt-3 hidden md:block">
                     <span className="text-[10px] text-muted-foreground">AI can make mistakes. Verify important information with the original source.</span>
                 </div>
