@@ -6,7 +6,7 @@ from urllib.parse import quote, urlencode
 
 from psycopg import ProgrammingError
 from psycopg.conninfo import conninfo_to_dict
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 STAGING_DATABASES = {
@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     supabase_anon_key: str = ""
     usage_database_url: SecretStr = SecretStr("")
     provider_work_paused: bool = False
+    provider_spend_cap_usd_nanos: int | None = Field(default=None, ge=0, le=2**63 - 1)
     frontend_url: str = "http://localhost:3000"
     embedding_model: str = "models/gemini-embedding-001"
     llm_model: str = "gemini-3.5-flash-lite"
@@ -58,6 +59,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def check_profile(self):
+        if self.provider_spend_cap_usd_nanos is not None and self.google_genai_use_vertexai:
+            raise ValueError("The spending cap prices the Gemini Developer API only")
         hosted = self.app_mode == "hosted-staging"
         if os.getenv("VERCEL") or bool(os.getenv("RENDER")) != hosted:
             raise ValueError("App mode does not match the hosting environment")

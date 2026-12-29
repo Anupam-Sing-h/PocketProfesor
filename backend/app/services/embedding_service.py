@@ -20,7 +20,8 @@ async def _embed(contents: str | list[str], task_type: str, *, pdf_batch: int | 
     texts = [contents] if isinstance(contents, str) else contents
     if any(len(text.encode("utf-8")) > MAX_EMBEDDING_INPUT_BYTES for text in texts):
         raise PublicError(413, "A passage is too large to index.", code="embedding_input_too_large")
-    async with provider_attempt(token_estimate(*texts), pdf_batch=pdf_batch) as record:
+    async with provider_attempt(token_estimate(*texts), pdf_batch=pdf_batch,
+                                model=settings.embedding_model, embedding_inputs=len(texts)) as record:
         response = client.models.embed_content(
             model=settings.embedding_model,
             contents=contents,

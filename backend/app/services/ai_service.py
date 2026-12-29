@@ -73,7 +73,7 @@ async def _generate_attempt(*, model: str, contents: str, config: types.Generate
     estimated = token_estimate(
         config.system_instruction or "", contents, output_tokens=config.max_output_tokens
     )
-    async with provider_attempt(estimated) as record:
+    async with provider_attempt(estimated, model=model) as record:
         response = client.models.generate_content(model=model, contents=contents, config=config)
         record(getattr(getattr(response, "usage_metadata", None), "total_token_count", None))
     if any(candidate.finish_reason == types.FinishReason.MAX_TOKENS
@@ -160,7 +160,7 @@ async def generate_stream(
 ):
     """Stream text generation from Gemini. Yields text chunks."""
     estimated = token_estimate(system_prompt, user_prompt, output_tokens=CHAT_OUTPUT_TOKENS)
-    async with provider_attempt(estimated) as record:
+    async with provider_attempt(estimated, model=settings.llm_model) as record:
         response = client.models.generate_content_stream(
             model=settings.llm_model,
             contents=user_prompt,

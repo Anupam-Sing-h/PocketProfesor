@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from app.config import settings
 from app.errors import PublicError, log_failure
 from app.limits import STUDY_MATERIAL_PATH
+from app.provider_budget import reservation_cost
 
 LEASE_SECONDS = 900
 PROVIDER_TIMEOUT_MS = 60_000
@@ -68,6 +69,13 @@ def meter_ready() -> bool:
     try:
         with _transaction(read_only=True) as database:
             database.execute("SELECT 1 FROM work, daily_usage, pdf_batch_attempts LIMIT 0")
+            if settings.provider_spend_cap_usd_nanos is not None:
+                database.execute("SELECT 1 FROM provider_spend_reservations LIMIT 0")
+                can_reserve, = database.execute(
+                    "SELECT has_table_privilege('provider_spend_reservations', 'INSERT')"
+                ).fetchone()
+                if not can_reserve:
+                    return False
             return database.execute("""
                 SELECT has_table_privilege('pdf_batch_attempts', 'INSERT')
                     AND coalesce(has_function_privilege(to_regprocedure(
@@ -296,7 +304,8 @@ def token_estimate(*parts: str, output_tokens: int = 0) -> int:
     return sum(len(part.encode("utf-8")) + 32 for part in parts) + output_tokens
 
 
-def _charge(reservation: Reservation, estimated_tokens: int, pdf_batch: int | None = None) -> str:
+def _charge(reservation: Reservation, estimated_tokens: int, pdf_batch: int | None,
+            model: str | None, embedding_inputs: int | None) -> str:
     with _transaction() as database:
         now = _now(database)
         day = now.date().isoformat()
@@ -316,6 +325,17 @@ def _charge(reservation: Reservation, estimated_tokens: int, pdf_batch: int | No
                 raise PublicError(409, "A PDF batch has an uncertain result and cannot be charged again.",
                                   code="pdf_batch_uncertain")
         _check_usage(database, now, reservation.owner, (0, 1, estimated_tokens, 0), reservation.headers)
+        cap = settings.provider_spend_cap_usd_nanos
+        if cap is not None:
+            cost = reservation_cost(model, embedding_inputs)
+            reserved, = database.execute("SELECT COALESCE(SUM(usd_nanos), 0) FROM provider_spend_reservations").fetchone()
+            if reserved + cost > cap:
+                raise PublicError(429, "The study provider budget has been reached. Saved material is still available.",
+                                  code="provider_spend_limit")
+            database.execute("""
+                INSERT INTO provider_spend_reservations (id, reserved_at, owner, path, request_id, model, usd_nanos)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+            """, (str(uuid4()), now, *reservation.key, model, cost))
         _update_usage(database, day, reservation.owner, (0, 1, estimated_tokens, 0))
     return day
 
@@ -326,11 +346,15 @@ def _settle(day: str, owner: str, delta: int) -> None:
 
 
 @asynccontextmanager
-async def provider_attempt(estimated_tokens: int, *, pdf_batch: int | None = None):
+async def provider_attempt(estimated_tokens: int, *, pdf_batch: int | None = None,
+                           model: str | None = None, embedding_inputs: int | None = None):
     """Debit before sending. Refund the difference only when the provider reports usage."""
     _require_provider_work_enabled()
     reservation = _current.get()
     if reservation is None:
+        if settings.provider_spend_cap_usd_nanos is not None:
+            raise PublicError(503, "A metered study request is required by the provider budget.",
+                              code="provider_reservation_required")
         if pdf_batch is not None:
             raise RuntimeError("PDF batch dispatch requires a reservation")
         # Standalone service callers, including offline provider tests, have no API job.
@@ -338,7 +362,7 @@ async def provider_attempt(estimated_tokens: int, *, pdf_batch: int | None = Non
         return
     if reservation.replay:
         raise _duplicate()
-    day = await run_in_threadpool(_charge, reservation, estimated_tokens, pdf_batch)
+    day = await run_in_threadpool(_charge, reservation, estimated_tokens, pdf_batch, model, embedding_inputs)
     actual = None
 
     def reported_tokens(tokens: int | None) -> None:

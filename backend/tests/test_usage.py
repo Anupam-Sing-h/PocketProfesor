@@ -12,6 +12,7 @@ import pytest
 
 from app import usage
 from app.errors import PublicError
+from app.provider_budget import EMBEDDING_BOUND_PER_INPUT, GENERATION_BOUND
 from app.services import ai_service, embedding_service
 
 
@@ -34,6 +35,9 @@ def ledger(tmp_path, monkeypatch):
                                       PRIMARY KEY(day, owner));
             CREATE TABLE pdf_batch_attempts (owner, path, request_id, first_chunk,
                                              PRIMARY KEY(owner, path, request_id, first_chunk));
+            CREATE TABLE provider_spend_reservations (
+                id TEXT PRIMARY KEY, reserved_at TEXT, owner TEXT, path TEXT, request_id TEXT, model TEXT, usd_nanos INTEGER
+            );
         """)
 
     @contextmanager
@@ -202,6 +206,58 @@ async def test_global_provider_limit_stops_retry_and_other_account(ledger, monke
     assert blocked_account.value.status_code == 429
     assert blocked_account.value.headers["X-Usage-Reset"].endswith("T00:00:00+00:00")
     assert provider.models.generate_content.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_spend_cap_keeps_uncertain_attempts_and_rolls_back_denied_batches(ledger, monkeypatch):
+    async def no_sleep(_delay):
+        return None
+
+    cap = GENERATION_BOUND + EMBEDDING_BOUND_PER_INPUT
+    monkeypatch.setattr(usage.settings, "provider_spend_cap_usd_nanos", cap)
+    monkeypatch.setattr(ai_service.asyncio, "sleep", no_sleep)
+    generation = Mock()
+    generation.models.generate_content.side_effect = httpx.ReadTimeout("unknown outcome")
+    embedding = Mock()
+    embedding.models.embed_content.return_value = SimpleNamespace(embeddings=[SimpleNamespace(values=[0.25] * 768)])
+    monkeypatch.setattr(ai_service, "client", generation)
+    monkeypatch.setattr(embedding_service, "client", embedding)
+
+    async with usage.reserve("first", "/generate-quiz", "quiz", 20):
+        with pytest.raises(PublicError) as denied:
+            await ai_service.generate_structured_json("system", "synthetic")
+        assert denied.value.code == "provider_spend_limit"
+
+    async with usage.reserve("second", usage.PDF_PATH, "pdf", 30, fingerprint="synthetic"):
+        await embedding_service.generate_pdf_batch(["one passage"], 0)
+        with pytest.raises(PublicError) as denied:
+            await embedding_service.generate_pdf_batch(["next passage"], 1)
+        assert denied.value.code == "provider_spend_limit"
+
+    generation.models.generate_content.assert_called_once()
+    embedding.models.embed_content.assert_called_once()
+    with closing(sqlite3.connect(ledger)) as db:
+        assert db.execute("SELECT owner, usd_nanos FROM provider_spend_reservations ORDER BY owner").fetchall() == [
+            ("first", GENERATION_BOUND), ("second", EMBEDDING_BOUND_PER_INPUT),
+        ]
+        assert db.execute("SELECT first_chunk FROM pdf_batch_attempts").fetchall() == [(0,)]
+    assert read_usage(ledger)[0][3] == 2
+
+
+@pytest.mark.asyncio
+async def test_spend_cap_refuses_unmetered_or_unpriced_dispatch(ledger, monkeypatch):
+    monkeypatch.setattr(usage.settings, "provider_spend_cap_usd_nanos", GENERATION_BOUND)
+    with pytest.raises(PublicError) as unmetered:
+        async with usage.provider_attempt(1, model="gemini-3.5-flash-lite"):
+            pytest.fail("unmetered dispatch was admitted")
+    assert unmetered.value.code == "provider_reservation_required"
+
+    async with usage.reserve("first", "/generate-quiz", "quiz", 20):
+        with pytest.raises(PublicError) as unpriced:
+            async with usage.provider_attempt(1, model="different-model"):
+                pytest.fail("unpriced dispatch was admitted")
+        assert unpriced.value.code == "provider_price_unavailable"
+    assert read_usage(ledger)[0][3] == 0
 
 
 @pytest.mark.asyncio
