@@ -202,16 +202,22 @@ def get(port, path, headers=None):
 
 class Browser:
     def __init__(self, url, port, output):
-        assert url.startswith(f'ws://127.0.0.1:{port}/devtools/page/')
-        direct = socket.create_connection(('127.0.0.1', port), timeout=5)
-        try:
-            self.socket = connect(url, sock=direct, open_timeout=5, max_size=12_000_000)
-        except Exception:
-            direct.close()
-            raise
+        self.debugger_url = url
+        self.debugger_port = port
+        self.socket = self.connect_debugger()
         self.counter = 0
         self.output = output
         self.file_chooser = None
+
+    def connect_debugger(self):
+        url, port = self.debugger_url, self.debugger_port
+        assert url.startswith(f'ws://127.0.0.1:{port}/devtools/page/')
+        direct = socket.create_connection(('127.0.0.1', port), timeout=5)
+        try:
+            return connect(url, sock=direct, open_timeout=5, max_size=12_000_000)
+        except Exception:
+            direct.close()
+            raise
 
     def send(self, method, **params):
         self.counter += 1
