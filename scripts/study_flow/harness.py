@@ -15,7 +15,7 @@ from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 from threading import Thread
 from uuid import uuid4
 
@@ -93,6 +93,35 @@ def stop_process(process):
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait(timeout=10)
+
+
+@contextmanager
+def temporary_chromium_profile(parent):
+    """Remove a new browser profile after Windows releases its file handles."""
+    profile = Path(mkdtemp(prefix='chromium-', dir=parent))
+    browser_error = None
+    try:
+        yield profile
+    except BaseException as error:
+        browser_error = error
+        raise
+    finally:
+        def remove_profile():
+            try:
+                shutil.rmtree(profile)
+            except FileNotFoundError:
+                if profile.exists():
+                    return False
+            except PermissionError:
+                return False
+            return True
+
+        try:
+            wait_for(remove_profile, 'temporary Chromium profile removal', seconds=8)
+        except (OSError, RuntimeError) as error:
+            if browser_error is None:
+                raise
+            browser_error.add_note(f'Chromium profile cleanup also failed ({type(error).__name__}).')
 
 
 @contextmanager
@@ -345,7 +374,7 @@ def run(*, image, chrome, output, browser_type, trial, intercept):
                 wait_for(lambda: get(8001, '/ready', {'X-Study-Proxy': fixture['proxy']})[0] == 200,
                          'isolated FastAPI readiness', seconds=90)
 
-                profile = scratch / 'browser-profile'
+                profile = stack.enter_context(temporary_chromium_profile(scratch))
                 browser_log = stack.enter_context((output / 'chromium.log').open('wb'))
                 chrome_runner = subprocess.Popen(chrome_command(chrome, profile), cwd=scratch, env=clean_env,
                                                   stdout=browser_log, stderr=subprocess.STDOUT)
