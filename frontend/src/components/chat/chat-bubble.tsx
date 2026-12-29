@@ -41,7 +41,9 @@ export function ChatBubble({ message, contentId }: ChatBubbleProps) {
                     <div className="prose prose-sm dark:prose-invert max-w-none [&_p]:text-inherit
                         prose-p:leading-relaxed prose-pre:bg-muted prose-pre:border prose-pre:overflow-x-auto
                         [&_a]:text-inherit [&_a]:underline">
-                        <ReactMarkdown>{message.message}</ReactMarkdown>
+                        <ReactMarkdown components={{ img: ({ alt }) => alt ? <span>{alt}</span> : null }}>
+                            {message.message}
+                        </ReactMarkdown>
                     </div>
                 </div>
 
