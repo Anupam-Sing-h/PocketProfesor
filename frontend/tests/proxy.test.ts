@@ -4,6 +4,7 @@ import { POST as chat } from "@/app/api/chat/route";
 import { GET as getHistory, DELETE as deleteHistory } from "@/app/api/chat/history/[id]/route";
 import { GET as getContents } from "@/app/api/contents/route";
 import { GET as getContentSummaries } from "@/app/api/content-summaries/route";
+import { GET as getLibraryPage } from "@/app/api/content-summaries/page/route";
 import { GET as getContent, DELETE as deleteContent } from "@/app/api/contents/[id]/route";
 import { GET as getContentPreview } from "@/app/api/contents/[id]/preview/route";
 import { GET as getContentSummary } from "@/app/api/contents/[id]/summary/route";
@@ -48,6 +49,7 @@ describe("Next.js API proxy", () => {
     const requests = [
         ["GET", "/contents", getContents],
         ["GET", "/content-summaries?limit=3", getContentSummaries],
+        ["GET", "/content-summaries/page?limit=24&q=100%25_*&source_type=pdf&before_created_at=2026-12-29T12%3A00%3A00Z&before_id=doc", getLibraryPage],
         ["GET", "/contents/doc", getContent],
         ["GET", "/contents/doc/preview", getContentPreview],
         ["GET", "/contents/doc/summary", getContentSummary],

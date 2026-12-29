@@ -26,7 +26,8 @@ export function SessionGate({ children }: { children: ReactNode }) {
         // Hide the document before the browser can save a back/forward cache snapshot.
         const hide = () => { document.body.hidden = true; };
         const restore = (event: PageTransitionEvent) => {
-            if (event.persisted && getAccessToken() !== token) {
+            if (event.persisted && (token || getAccessToken())) {
+                // A private page snapshot can contain a lesson deleted since it was saved.
                 clearExpiredSession();
                 window.location.reload();
                 return;

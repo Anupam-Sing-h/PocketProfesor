@@ -31,10 +31,19 @@ export default function HomePage() {
 
   const [recentUploads, setRecentUploads] = useState<ContentSummary[] | null>(null);
   const [isLoadingUploads, setIsLoadingUploads] = useState(true);
+  const [uploadsRevision, setUploadsRevision] = useState(0);
 
   useEffect(() => {
-    fetchRecentUploads();
-  }, []);
+    const controller = new AbortController();
+    void api.getContentSummaries({ limit: 3, signal: controller.signal }).then(response => {
+      if (!controller.signal.aborted) setRecentUploads(response.contents);
+    }).catch(() => {
+      if (!controller.signal.aborted) setRecentUploads(null);
+    }).finally(() => {
+      if (!controller.signal.aborted) setIsLoadingUploads(false);
+    });
+    return () => controller.abort();
+  }, [uploadsRevision]);
 
   useEffect(() => {
     if (!pdfFile) return;
@@ -44,18 +53,6 @@ export default function HomePage() {
     }).catch(() => undefined);
     return () => { active = false; };
   }, [pdfFile]);
-
-  const fetchRecentUploads = async () => {
-    setIsLoadingUploads(true);
-    try {
-      const response = await api.getContentSummaries({ limit: 3 });
-      setRecentUploads(response.contents);
-    } catch {
-      setRecentUploads(null);
-    } finally {
-      setIsLoadingUploads(false);
-    }
-  };
 
   const validateYoutubeUrl = (url: string) => {
     setYoutubeUrl(url);
@@ -294,7 +291,10 @@ export default function HomePage() {
             ))}
           </div>
         ) : recentUploads === null ? (
-          <p role="status">Recent uploads unavailable. <Button variant="outline" onClick={fetchRecentUploads}>Retry</Button></p>
+          <p role="status">Recent uploads unavailable. <Button variant="outline" onClick={() => {
+            setIsLoadingUploads(true);
+            setUploadsRevision(value => value + 1);
+          }}>Retry</Button></p>
         ) : recentUploads.length > 0 ? (
           <div className="grid gap-4 md:grid-cols-3">
             {recentUploads.map((content) => (

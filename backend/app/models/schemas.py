@@ -49,6 +49,15 @@ class ContentSummaryListResponse(BaseModel):
     contents: List[ContentSummaryResponse]
 
 
+class ContentPageCursor(BaseModel):
+    created_at: datetime
+    id: UUID
+
+
+class ContentSummaryPageResponse(ContentSummaryListResponse):
+    next_cursor: ContentPageCursor | None
+
+
 class ContentPassageResponse(BaseModel):
     text: str
     page: int | None

@@ -1,7 +1,8 @@
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, File, Path, Query, Request, UploadFile
+from pydantic import AwareDatetime
 
 from app.config import settings
 from app.database import AccountRoute, supabase
@@ -12,6 +13,7 @@ from app.models.schemas import (
     ContentPassageResponse,
     ContentResponse,
     ContentSummaryListResponse,
+    ContentSummaryPageResponse,
     ContentSummaryResponse,
     ProcessVideoRequest,
     ProcessVideoResponse,
@@ -164,6 +166,28 @@ async def list_content_summaries(limit: Annotated[int | None, Query(ge=1, le=100
     if limit is not None:
         query = query.limit(limit)
     return {"contents": query.execute().data}
+
+
+@router.get("/content-summaries/page", response_model=ContentSummaryPageResponse)
+async def list_content_summary_page(
+    limit: Annotated[int, Query(ge=1, le=50)] = 24,
+    q: Annotated[str, Query(max_length=160)] = "",
+    source_type: Literal["pdf", "youtube"] | None = None,
+    before_created_at: AwareDatetime | None = None,
+    before_id: uuid.UUID | None = None,
+):
+    if (before_created_at is None) != (before_id is None) or "\0" in q:
+        raise PublicError(422, "Check the library filters and try again.")
+    rows = supabase.rpc("library_content_page", {
+        "p_limit": limit + 1,
+        "p_search": q.strip() or None,
+        "p_source_type": source_type,
+        "p_before_created_at": before_created_at.isoformat() if before_created_at else None,
+        "p_before_id": str(before_id) if before_id else None,
+    }).execute().data
+    contents = rows[:limit]
+    next_cursor = {"id": contents[-1]["id"], "created_at": contents[-1]["created_at"]} if len(rows) > limit else None
+    return {"contents": contents, "next_cursor": next_cursor}
 
 
 @router.get("/contents/{content_id}/preview")

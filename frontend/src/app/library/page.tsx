@@ -14,14 +14,13 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PageLoading } from "@/components/ui/page-loading";
 import { toast } from "sonner";
-import { api } from "@/lib/api";
+import { api, type LibraryCursor, type LibraryPage as LibraryPageData } from "@/lib/api";
 import type { ContentSummary } from "@/types";
+
+const firstPage = [null];
 
 export default function LibraryPage() {
     const router = useRouter();
-
-    const [contents, setContents] = useState<ContentSummary[]>([]);
-    const [isLoading, setIsLoading] = useState(true);
 
     const [searchQuery, setSearchQuery] = useState("");
     const [debouncedQuery, setDebouncedQuery] = useState("");
@@ -32,23 +31,38 @@ export default function LibraryPage() {
     const libraryHeading = useRef<HTMLHeadingElement | null>(null);
     const [isDeleting, setIsDeleting] = useState(false);
 
-    const [unavailable, setUnavailable] = useState(false);
+    const [pagination, setPagination] = useState<{ filter: string; cursors: (LibraryCursor | null)[] }>();
+    const [result, setResult] = useState<{ key: string; page?: LibraryPageData; unavailable: boolean }>();
     const [revision, setRevision] = useState(0);
+    const sourceType = activeTab === "pdf" || activeTab === "youtube" ? activeTab : undefined;
+    const filter = JSON.stringify([debouncedQuery, sourceType]);
+    const cursors = pagination?.filter === filter ? pagination.cursors : firstPage;
+    const cursor = cursors[cursors.length - 1];
+    const key = JSON.stringify([filter, cursor, revision]);
+    const current = result?.key === key ? result : undefined;
+    const page = current?.page;
+    const unavailable = current?.unavailable;
+
     useEffect(() => {
         const controller = new AbortController();
         let timer: ReturnType<typeof setTimeout>;
         async function refresh() {
             try {
-                const response = await api.getContentSummaries({ signal: controller.signal });
+                const response = await api.getLibraryPage({
+                    search: debouncedQuery, sourceType, cursor, signal: controller.signal,
+                });
                 if (controller.signal.aborted) return;
-                setUnavailable(false);
-                setContents(response.contents);
+                if (cursor && response.contents.length === 0) {
+                    setPagination(previous => previous?.filter === filter && previous.cursors.at(-1) === cursor
+                        ? { filter, cursors: previous.cursors.slice(0, -1) }
+                        : previous);
+                    return;
+                }
+                setResult({ key, page: response, unavailable: false });
                 if (!response.contents.some(c => c.status === "processing")) return;
             } catch {
                 if (controller.signal.aborted) return;
-                setUnavailable(true);
-            } finally {
-                if (!controller.signal.aborted) setIsLoading(false);
+                setResult(previous => ({ key, page: previous?.key === key ? previous.page : undefined, unavailable: true }));
             }
             timer = setTimeout(refresh, 5000);
         }
@@ -57,14 +71,17 @@ export default function LibraryPage() {
             controller.abort();
             clearTimeout(timer);
         };
-    }, [revision]);
+    }, [cursor, debouncedQuery, filter, key, sourceType]);
 
     useEffect(() => {
+        const search = searchQuery.trim();
+        if (search === debouncedQuery) return;
         const timer = setTimeout(() => {
-            setDebouncedQuery(searchQuery);
+            setDebouncedQuery(search);
+            setPagination(undefined);
         }, 300);
         return () => clearTimeout(timer);
-    }, [searchQuery]);
+    }, [searchQuery, debouncedQuery]);
 
     const handleDelete = async () => {
         if (!contentToDelete) return;
@@ -72,7 +89,6 @@ export default function LibraryPage() {
         setIsDeleting(true);
         try {
             await api.deleteContent(contentToDelete.id);
-            setContents(previous => previous.filter(c => c.id !== contentToDelete.id));
             setRevision(value => value + 1);
             toast.success("Content deleted successfully");
         } catch (error) {
@@ -82,12 +98,6 @@ export default function LibraryPage() {
             setContentToDelete(null);
         }
     };
-
-    const filteredContents = contents.filter((content) => {
-        const matchesSearch = content.title.toLowerCase().includes(debouncedQuery.toLowerCase());
-        const matchesTab = activeTab === "all" || content.source_type === activeTab;
-        return matchesSearch && matchesTab;
-    });
 
     return (
         <div className="mx-auto max-w-6xl space-y-8 pb-12 pt-6 px-4 md:px-6">
@@ -99,7 +109,10 @@ export default function LibraryPage() {
             </div>
 
             <div className="flex flex-col lg:flex-row gap-4 justify-between items-center bg-card p-4 rounded-xl border shadow-sm">
-                <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full lg:w-auto">
+                    <Tabs value={activeTab} onValueChange={value => {
+                        setActiveTab(value);
+                        setPagination(undefined);
+                    }} className="w-full lg:w-auto">
                     <TabsList className="grid w-full grid-cols-3 lg:w-auto lg:flex">
                         <TabsTrigger value="all">All Content</TabsTrigger>
                         <TabsTrigger value="youtube" className="flex gap-2">
@@ -117,6 +130,8 @@ export default function LibraryPage() {
                     <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                     <Input
                         placeholder="Search content..."
+                        aria-label="Search content"
+                        maxLength={160}
                         className="pl-9 bg-background/50 focus:bg-background transition-colors"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
@@ -125,9 +140,9 @@ export default function LibraryPage() {
             </div>
 
             {unavailable && <p role="status">Library updates unavailable. Retrying...</p>}
-            {isLoading || (unavailable && contents.length === 0) ? (
+            {!page ? (
                 <PageLoading count={6} />
-            ) : contents.length === 0 ? (
+            ) : page.contents.length === 0 && !debouncedQuery && !sourceType ? (
                 <div className="flex flex-col items-center justify-center py-24 text-center border-2 border-dashed rounded-xl glass mt-8">
                     <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-primary/10 mb-6 text-primary">
                         <LibraryIcon className="h-10 w-10" />
@@ -139,7 +154,7 @@ export default function LibraryPage() {
                     </p>
                     <Button onClick={() => router.push('/')} size="lg">Upload Your First Content</Button>
                 </div>
-            ) : filteredContents.length === 0 ? (
+            ) : page.contents.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-24 text-center">
                     <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted mb-4">
                         <Search className="h-8 w-8 text-muted-foreground" />
@@ -149,7 +164,7 @@ export default function LibraryPage() {
                 </div>
             ) : (
                 <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3 mt-8">
-                    {filteredContents.map((content) => (
+                    {page.contents.map((content) => (
                         <Card
                             key={content.id}
                             className="glass group relative flex flex-col overflow-hidden transition-all duration-300 hover:glow-border hover:shadow-lg hover:-translate-y-1"
@@ -235,6 +250,18 @@ export default function LibraryPage() {
                         </Card>
                     ))}
                 </div>
+            )}
+
+            {(cursors.length > 1 || page?.next_cursor) && (
+                <nav aria-label="Library pagination" className="flex items-center justify-between gap-3">
+                    <Button variant="outline" disabled={cursors.length === 1} onClick={() => {
+                        setPagination({ filter, cursors: cursors.slice(0, -1) });
+                    }}>Previous page</Button>
+                    <span role="status">Page {cursors.length}</span>
+                    <Button variant="outline" disabled={!page?.next_cursor} onClick={() => {
+                        if (page?.next_cursor) setPagination({ filter, cursors: [...cursors, page.next_cursor] });
+                    }}>Next page</Button>
+                </nav>
             )}
 
             {/* Delete Confirmation Dialog */}

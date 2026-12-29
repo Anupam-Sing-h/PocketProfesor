@@ -105,6 +105,8 @@ async function sessionFetch(endpoint: string, options: RequestInit) {
 
 type PdfResult = { content_id: string; title: string; status: string };
 type PdfAction = "match" | "copy" | { contentId: string };
+export type LibraryCursor = Pick<ContentSummary, "id" | "created_at">;
+export type LibraryPage = { contents: ContentSummary[]; next_cursor: LibraryCursor | null };
 
 class ApiClient {
     private readonly pendingPdfUploads = new Map<string, Promise<PdfResult>>();
@@ -233,6 +235,19 @@ class ApiClient {
     async getContentSummaries({ limit, signal }: { limit?: number; signal?: AbortSignal } = {}) {
         const query = limit === undefined ? "" : `?${new URLSearchParams({ limit: String(limit) })}`;
         return this.request<{ contents: ContentSummary[] }>(`/content-summaries${query}`, { signal });
+    }
+
+    getLibraryPage({ search, sourceType, cursor, signal }: {
+        search: string; sourceType?: "pdf" | "youtube"; cursor: LibraryCursor | null; signal: AbortSignal;
+    }) {
+        const query = new URLSearchParams({ limit: "24" });
+        if (search) query.set("q", search);
+        if (sourceType) query.set("source_type", sourceType);
+        if (cursor) {
+            query.set("before_created_at", cursor.created_at);
+            query.set("before_id", cursor.id);
+        }
+        return this.request<LibraryPage>(`/content-summaries/page?${query}`, { signal });
     }
 
     async getContent(id: string, signal?: AbortSignal) {

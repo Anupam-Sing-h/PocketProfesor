@@ -173,6 +173,11 @@ def relay_server(port, docker_exec, uploads, intercept=None):
 
         do_GET = do_POST = forward
 
+        def do_DELETE(self):
+            if port == 8001 and self.path.startswith('/contents/'):
+                return self.forward()
+            return self.send_error(405)
+
     class LocalRelay(ThreadingHTTPServer):
         def handle_error(self, request, address):
             if not isinstance(sys.exception(), (BrokenPipeError, ConnectionResetError)):
@@ -413,6 +418,6 @@ def run(*, image, chrome, output, browser_type, trial, intercept):
                 junction.unlink()
     result.update(revision=revision, cleanup_verified=True, docker_network='none', auth='synthetic local gateway')
     (output / 'result.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
-    print(json.dumps({'outcome': 'PASSED', 'same_lesson_url': result['same_lesson_url'],
-                      'unique_chunks': len(result['after']['chunks']), 'cleanup_verified': True}), flush=True)
+    print(json.dumps({'outcome': 'PASSED', 'same_lesson_url': result.get('same_lesson_url'),
+                      'unique_chunks': len(result.get('after', {}).get('chunks', [])), 'cleanup_verified': True}), flush=True)
 

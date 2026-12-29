@@ -25,7 +25,7 @@ class RestProxy(BaseHTTPRequestHandler):
     routes = {
         "GET": {"/contents", "/flashcards", "/quizzes", "/study_progress", "/chat_history",
                 "/study_versions", "/quiz_attempts", "/study_materials"},
-        "POST": {"/rpc/match_chunks", "/rpc/activate_study_set", "/rpc/grade_quiz",
+        "POST": {"/rpc/match_chunks", "/rpc/activate_study_set", "/rpc/grade_quiz", "/rpc/library_content_page",
                  "/rpc/review_flashcard", "/rpc/study_material_passages", "/chat_history"},
     }
 
