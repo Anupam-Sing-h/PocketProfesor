@@ -29,10 +29,7 @@ def exercise(browser, pdf, identity, sql, uploads, docker_exec, *, kind, title):
     browser.button(f'Generate {title.lower()}')
     wait_for(lambda: browser.text('Retry generation'), 'save accepted with lost acknowledgement')
     browser.button('Retry generation')
-    wait_for(lambda: browser.text('Based on 2 of 2 source passages.'), 'saved material and source coverage')
-    browser.send('Page.reload', ignoreCache=True)
-    wait_for(lambda: browser.text('Based on 2 of 2 source passages.'), 'the same material after reload')
-    assert browser.evaluate('location.pathname') == path
+    browser.reload_saved_progress(path, ('Based on 2 of 2 source passages.',))
     if kind == 'schedule':
         assert browser.evaluate('[...document.querySelectorAll("time")].map(item => item.dateTime)') == [
             '2027-01-04', '2027-01-06', '2027-01-11']
@@ -48,6 +45,15 @@ def exercise(browser, pdf, identity, sql, uploads, docker_exec, *, kind, title):
         browser.key('Enter')
         wait_for(lambda: browser.evaluate(f'document.querySelector({json.dumps(topic)}).parentElement.open'),
                  'reopened mind map branch')
+    if kind == 'knowledge-graph':
+        wait_for(lambda: browser.evaluate('''document.querySelector('canvas')?.getContext('2d')
+                 ?.getImageData(360, 195, 1, 1).data[3] > 0'''), 'drawn relationship between the two concepts')
+        assert browser.text('is studied alongside') and browser.text('1 relationship')
+        browser.button('Concept 1')
+        assert browser.evaluate('document.querySelector("select").value') == 'concept-1'
+        assert browser.evaluate('''document.querySelectorAll('[aria-label="Concept definitions"] dt').length''') == 1
+        browser.button('Concept 1')
+        assert browser.evaluate('document.querySelector("select").value') == ''
     browser.button('Read source passage 1')
     wait_for(lambda: browser.evaluate('''(() => {
         const trigger = document.querySelector('[data-test-focus][aria-expanded="true"]');
@@ -67,7 +73,8 @@ if __name__ == '__main__':
     parser.add_argument('--image', required=True)
     parser.add_argument('--chromium', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
-    titles = {'notes': 'Structured notes', 'schedule': 'Study schedule', 'mind-map': 'Mind map'}
+    titles = {'notes': 'Structured notes', 'schedule': 'Study schedule', 'mind-map': 'Mind map',
+              'knowledge-graph': 'Knowledge graph'}
     parser.add_argument('--kind', choices=tuple(titles), required=True)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)

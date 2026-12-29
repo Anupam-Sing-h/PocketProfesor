@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { KnowledgeGraphView } from "@/components/study/knowledge-graph";
 import { MaterialCitations } from "@/components/study/material-citations";
 import { MindMapView } from "@/components/study/mind-map";
 import { ScheduleForm } from "@/components/study/schedule-form";
@@ -89,6 +90,7 @@ function Material({ contentId, kind }: { contentId: string; kind: MaterialKind }
                     </Card></li>)}
                 </ol>}
                 {material.kind === "mind-map" && <MindMapView map={material.data} evidence={material.evidence} contentId={contentId} />}
+                {material.kind === "knowledge-graph" && <KnowledgeGraphView graph={material.data} evidence={material.evidence} contentId={contentId} />}
             </div>}
         </div>
     );

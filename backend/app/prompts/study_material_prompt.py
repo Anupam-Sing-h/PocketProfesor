@@ -12,3 +12,8 @@ MIND_MAP_SCHEMA = ('{"title":"…","root":{"text":"…","sources":[0]},"branches
                    '"explanation":{"text":"…","sources":[0]},"children":[{"label":"…",'
                    '"explanation":{"text":"…","sources":[0]}}]}]}. '
                    'Use concise, distinct topic labels. Use an empty children array for a topic with no supported subtopic.')
+KNOWLEDGE_GRAPH_SCHEMA = ('{"title":"…","concepts":[{"id":"first-concept","label":"…",'
+                          '"explanation":{"text":"…","sources":[0]}}],"relationships":[{"source":"first-concept",'
+                          '"target":"second-concept","label":"…","evidence":{"text":"…","sources":[0]}}]}. '
+                          'Use 2 to 8 distinct concepts with lowercase hyphenated IDs. Every concept must belong to a '
+                          'relationship. Use directed relationships supported by the passages and cite each relationship.')

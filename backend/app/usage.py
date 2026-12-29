@@ -74,6 +74,8 @@ def meter_ready() -> bool:
                         'study_usage.open_pdf_import(text,text,text,text,boolean)'), 'EXECUTE'), false)
                     AND coalesce(has_function_privilege(to_regprocedure(
                         'study_usage.write_pdf_checkpoint(text,text,text,text,jsonb)'), 'EXECUTE'), false)
+                    AND coalesce(has_function_privilege(to_regprocedure(
+                        'study_usage.publish_study_material(uuid,uuid,text,uuid,text,jsonb,uuid[])'), 'EXECUTE'), false)
                     AND bool_and(has_table_privilege(relation, 'INSERT')
                                  AND has_table_privilege(relation, 'UPDATE'))
                 FROM (VALUES ('work'), ('daily_usage')) AS ledger(relation)

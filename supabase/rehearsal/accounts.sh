@@ -31,7 +31,7 @@ SELECT NOT EXISTS (SELECT FROM public.contents) AND NOT EXISTS (SELECT FROM stor
         FROM supabase_migrations.schema_migrations);
 SQL
 psql -Xq -v ON_ERROR_STOP=1 -f materials-fixture.sql
-echo 'Fresh CLI reset recorded all five migrations. The fixture supplied the private bucket.'
+echo 'Fresh CLI reset recorded the expected migrations. The fixture supplied the private bucket.'
 createdb rollback_check
 pg_restore --exit-on-error --single-transaction -d rollback_check before.dump
 psql -XAtq -d rollback_check -v ON_ERROR_STOP=1 <<'SQL' | grep -qx t

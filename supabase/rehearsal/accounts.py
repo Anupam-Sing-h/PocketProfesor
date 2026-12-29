@@ -96,6 +96,13 @@ def run():
     api = "http://127.0.0.1:3000"
     with TestClient(app, raise_server_exceptions=False) as client, httpx.Client(base_url=api) as rest:
         assert client.get("/ready").status_code == 200
+        publisher = "study_usage.publish_study_material(uuid,uuid,text,uuid,text,jsonb,uuid[])"
+        subprocess.run([*sql, f"REVOKE EXECUTE ON FUNCTION {publisher} FROM study_meter"], check=True)
+        try:
+            assert client.get("/ready").status_code == 503
+        finally:
+            subprocess.run([*sql, f"GRANT EXECUTE ON FUNCTION {publisher} TO study_meter"], check=True)
+        assert client.get("/ready").status_code == 200
         for bad in ({}, headers(LESSON, -10), headers(LESSON, guest=True), {"Authorization": "Bearer invalid"}):
             assert client.get("/contents", headers=bad).status_code == 401
         assert rest.get("/contents").status_code in (401, 403)
@@ -275,6 +282,24 @@ def run():
             assert client.post(generate_material, headers=a, json={**request, "request_id": str(uuid4())}).status_code == 502
         assert client.get(map_path, headers=a).json() == mind_map
         print("Mind map linked both branch levels to the source, stayed private, and rejected duplicate branch labels.")
+        rest.post("/chunks", headers=a, json=dict(content_id=LESSON, chunk_text="Y", chunk_index=1,
+                  embedding=vector)).raise_for_status()
+        graph_path = f"/study-material/{LESSON}/knowledge-graph"
+        request = {**create, "request_id": str(uuid4()), "kind": "knowledge-graph"}
+        with patch.object(ai_service, "client", synthetic_client):
+            graph = client.post(generate_material, headers=a, json=request).raise_for_status().json()
+            assert client.post(generate_material, headers=a, json=request).json() == graph
+        assert client.get(graph_path, headers=b).status_code == 404
+        relationship = graph["data"]["relationships"][0]
+        assert relationship["evidence"]["sources"] == [0, 1]
+        invalid = {**graph["data"], "relationships": [{**relationship, "target": "unknown-concept"}]}
+        with patch.object(study_materials, "generate_structured_json", return_value=invalid):
+            assert client.post(generate_material, headers=a, json={**request, "request_id": str(uuid4())}).status_code == 502
+        assert client.get(graph_path, headers=a).json() == graph
+        assert client.get(notes_path, headers=a).json() == notes
+        assert client.get(schedule_path, headers=a).json() == schedule
+        assert client.get(map_path, headers=a).json() == mind_map
+        print("Knowledge graph stayed private, cited the relationship, and preserved the prior graph when a target was invalid.")
 
 
 if __name__ == "__main__":

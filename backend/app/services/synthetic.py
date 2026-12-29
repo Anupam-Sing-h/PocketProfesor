@@ -64,6 +64,20 @@ class SyntheticModels:
                     "children": [{"label": "Source detail", "explanation": {
                         "text": passage["excerpt"][:500], "sources": [passage["source"]]}}]}
                     for i, passage in enumerate(passages[:4])]})
+        elif prompt and prompt.startswith("Create knowledge-graph for the learner"):
+            self._count("knowledge-graph")
+            passages = json.loads(kwargs["contents"])["passages"]
+            if len(passages) < 2:
+                text = json.dumps({"insufficient_source": True})
+            else:
+                text = json.dumps({"title": "Lesson concept relationships", "concepts": [
+                    {"id": f"concept-{i + 1}", "label": f"Concept {i + 1}",
+                     "explanation": {"text": passage["excerpt"][:500], "sources": [passage["source"]]}}
+                    for i, passage in enumerate(passages[:2])], "relationships": [
+                        {"source": "concept-1", "target": "concept-2", "label": "is studied alongside",
+                         "evidence": {"text": "Both concepts appear in the lesson.",
+                                      "sources": [passage["source"] for passage in passages[:2]]}}
+                    ]})
         elif prompt is None:
             self._count("translation")
             text = "Synthetic translation fixture."

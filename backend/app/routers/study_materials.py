@@ -6,13 +6,28 @@ from fastapi import APIRouter
 from app.database import AccountRoute, supabase
 from app.errors import PublicError
 from app.limits import STUDY_MATERIAL_PATH
-from app.models.study_materials import MaterialKind, MaterialRequest, MindMap, Notes, ScheduleOutline, ScheduleRequest
-from app.prompts.study_material_prompt import MIND_MAP_SCHEMA, NOTES_SCHEMA, SCHEDULE_SCHEMA, STUDY_MATERIAL_SYSTEM
+from app.models.study_materials import (
+    KnowledgeGraph,
+    MaterialKind,
+    MaterialRequest,
+    MindMap,
+    Notes,
+    ScheduleOutline,
+    ScheduleRequest,
+)
+from app.prompts.study_material_prompt import (
+    KNOWLEDGE_GRAPH_SCHEMA,
+    MIND_MAP_SCHEMA,
+    NOTES_SCHEMA,
+    SCHEDULE_SCHEMA,
+    STUDY_MATERIAL_SYSTEM,
+)
 from app.services.ai_service import generate_structured_json
 from app.usage import publish_study_material
 
 router = APIRouter(route_class=AccountRoute)
-SCHEMAS = {"notes": NOTES_SCHEMA, "schedule": SCHEDULE_SCHEMA, "mind-map": MIND_MAP_SCHEMA}
+SCHEMAS = {"notes": NOTES_SCHEMA, "schedule": SCHEDULE_SCHEMA, "mind-map": MIND_MAP_SCHEMA,
+           "knowledge-graph": KNOWLEDGE_GRAPH_SCHEMA}
 
 
 def validate_material(request: MaterialRequest, output: object) -> tuple[dict, set[int]]:
@@ -31,6 +46,10 @@ def validate_material(request: MaterialRequest, output: object) -> tuple[dict, s
         topics = [topic for branch in mind_map.branches for topic in [branch, *branch.children]]
         sources = set(mind_map.root.sources) | {source for topic in topics for source in topic.explanation.sources}
         return mind_map.model_dump(), sources
+    if request.kind == "knowledge-graph":
+        graph = KnowledgeGraph.model_validate(output)
+        statements = [concept.explanation for concept in graph.concepts] + [edge.evidence for edge in graph.relationships]
+        return graph.model_dump(), {source for statement in statements for source in statement.sources}
     notes = Notes.model_validate(output)
     return notes.model_dump(), {source for section in notes.sections for point in section.points for source in point.sources}
 
