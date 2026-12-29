@@ -155,7 +155,7 @@ export default function HomePage() {
               <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-red-500/10 text-red-500 transition-transform group-hover:scale-110 duration-300">
                 <Youtube className="h-6 w-6" />
               </div>
-              <Badge variant="outline" className="border-red-500/30 text-red-500 font-medium">Video</Badge>
+              <Badge variant="outline" className="border-red-500/30 text-red-700 dark:text-red-300 font-medium">Video</Badge>
             </div>
             <CardTitle className="text-xl">YouTube Video</CardTitle>
             <CardDescription>
@@ -206,7 +206,7 @@ export default function HomePage() {
               <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-500/10 text-blue-500 transition-transform group-hover:scale-110 duration-300">
                 <FileText className="h-6 w-6" />
               </div>
-              <Badge variant="outline" className="border-blue-500/30 text-blue-500 font-medium">PDF</Badge>
+              <Badge variant="outline" className="border-blue-500/30 text-blue-700 dark:text-blue-300 font-medium">PDF</Badge>
             </div>
             <CardTitle className="text-xl">PDF Document</CardTitle>
             <CardDescription id="pdf-upload-help">
@@ -235,7 +235,7 @@ export default function HomePage() {
               <Upload aria-hidden="true" className={`h-8 w-8 mb-2 transition-colors duration-300 ${pdfFile ? 'text-primary' : 'text-muted-foreground'}`} />
               <span id="pdf-picker-label" className="text-sm font-medium text-foreground">{pdfFile ? "Choose another PDF" : "Choose PDF file"}</span>
               {pdfFile ? (
-                <span id="pdf-upload-selection" className="w-full max-w-[200px] truncate text-xs font-semibold text-primary">{pdfFile.name}</span>
+                <span id="pdf-upload-selection" className="w-full max-w-[200px] truncate text-xs font-semibold text-foreground">{pdfFile.name}</span>
               ) : (
                 <span className="text-xs text-muted-foreground">Or drop it here (max {pdfMiB} MiB)</span>
               )}
