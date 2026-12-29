@@ -1,5 +1,7 @@
 # Step 25. Direct graph relationships
 
+**Closed.** The corrected graph generator is deployed on staging. The [Step 26 hosted stop rehearsal](step26-hosted-spending-stop.md) uses the retained synthetic water-treatment lesson from this trial.
+
 Commit `716a2d67baa6a9a872165000c9fd779d45488ba1` gives the model a valid example of a two-step graph and asks it to extract direct subject, action, and object relationships before choosing the concepts. A named actor or intermediate stage gets its own node when the source describes its role. The regression validates the example with the same graph model used by the API. All 149 backend tests passed.
 
 The protected Render staging API ran two synthetic PDFs through `/process-pdf` and `/generate-study-material`. PDF embeddings used the staging substitute. The two generation requests used `gemini-3.5-flash-lite`. The trial required an exact account, request ID and hash of the synthetic passage payload for each live call. Application retries were disabled for those calls. Render logged both model responses. [Model log excerpts](../.proof/step25-model-returns.txt)
