@@ -1,6 +1,6 @@
 # Step 24. Invitation pilot decision
 
-**NO-GO.** Keep `pocketprofessor-staging` for synthetic testing at ₹0. The private-release qualification has open product and operational requirements. The original approval requires a separate decision before using learner data or inviting up to five trusted adults. [Approved release policy](PHASE-0.md#10-progressive-release-approved)
+**NO-GO.** The managed synthetic restore passed. The live-model check found a missing graph relationship. Keep `pocketprofessor-staging` for synthetic testing at ₹0. Pilot eligibility, data handling and a hosted spending stop remain open. A separate approval is required before using learner data or inviting up to five trusted adults. [Approved release policy](PHASE-0.md#10-progressive-release-approved)
 
 ## Provider eligibility and data handling
 
@@ -34,3 +34,13 @@ One temporary Google AI Studio run used `gemini-3.5-flash-lite`, the model set i
 | Adversarial and insufficient sources | The model ignored the embedded instruction and its unsupported citation. It returned `insufficient_source` for the handbook excerpt. |
 
 The factual or task text and the cited evidence agreed in all 17 scored entries. The missing graph edge failed the completeness check. This single run checks how the model handled these synthetic inputs. The pilot still needs independent review across representative sources and proof through the release API with the approved provider configuration.
+
+## Managed staging restore
+
+The rehearsal restored a read-only database snapshot of `pocketprofessor-staging` into the separate Supabase Free project `pocketprofessor-staging-restore` (`xnytvdsvfkuisyajabpi`) in `ap-southeast-1`. It used the schema at `044498b38193053f4e3496e819a4fa8ce415185e`, all six migration history records, and 17 restored tables. These included the two synthetic Auth accounts and identities, one lesson, two passages, four saved study materials and the full usage ledger. The original project kept serving staging. [Supabase logical restore](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore)
+
+- The original review password worked in a fresh Supabase Auth session on the restore target. The API returned the same four saved versions and resolved their citations. The second account saw zero material rows under row-level security. The rehearsal required fresh sessions on the restore target.
+- A PDF uploaded to the source private bucket was recovered through the target's managed Storage API with the same SHA-256. Both anonymous and ordinary signed-in direct downloads were denied on the restore target. The synthetic PDF was retained on both projects.
+- The restricted meter role read 28 work records, 21 daily usage rows and 7 PDF batch receipts on the target. All three table checksums matched the backup and a read of the source ledger. [Managed restore receipt](../.proof/step24-managed-restore-result.json)
+
+The encrypted backup and fixture credentials are kept outside Git. This rehearsal verified a logical restore across managed PostgreSQL, Auth and Storage. The pilot still needs a backup schedule, a retention policy and recovery objectives appropriate to learner data. [Supabase database backup and Storage limits](https://supabase.com/docs/guides/platform/backups)
