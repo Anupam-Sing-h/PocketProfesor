@@ -1,12 +1,22 @@
 # Steps 21 and 22 verification
 
-## Step 21. Hosted browser trial remains open
+## Step 21. Partial hosted pass
+
+The latest trial passed keyboard sign-in and PDF upload, reattached to the same signed-in tab after Render deployed, and opened the two-page lesson. Keyboard input flipped a flashcard and completed the quiz at 8/8. Chromium touch emulation advanced the deck with a swipe at 390 × 690 pixels. The scoped chat request completed in the meter ledger. The browser then failed to reach a chat control by keyboard before the saved-progress reload check. [Hosted screenshots and local evidence](../.proof/step21-reconnect-hosted-browser) [Read-only closeout](../.proof/step21-reconnect-closeout.json)
+
+The final readback found no fixture, no active leases, and no temporary allowance. The normal Render worker is `dep-dcpjo1cs728c73ce271g`. All three Vercel origins still challenge anonymous requests. The 36 existing ledger records matched their before snapshots. The trial added five synthetic request debits across four completed operations, one PDF batch receipt, and 56 estimated tokens. The cost was ₹0.
+
+Commit `fbd9f47` waits for the chat reply and its source control before starting keyboard traversal. In local Chromium, the previous sequence failed while only the streamed text was present. The new sequence opened sources with Enter after the delayed reply completed. Saved progress passed in the full offline Chromium workflow. Saved progress after a hosted reload remains open. [Delayed source proof](../.proof/step21-chat-focus.py) [Offline browser result](../.proof/step23-citation-browser/result.json)
 
 The [protected Vercel build](https://pocketprofessor-staging-ixzmq8t0s.vercel.app) is deployment `dpl_CkpWXTZdZJ1pGRLt5VLgik9FH3bP` from reviewed commit `82dac53`. The first run was interrupted after it created the synthetic account and prepared the scoped allowance. Its resume found the original share link still active. The runner removed the account, and the Vercel dashboard confirmed that the exact deployment returned to **Only people with access** after the temporary link was revoked.
 
 One authorized replacement account reached the protected app. The runner reported a Windows `PermissionError` during keyboard sign-in. It reached no upload or study action. The exception did not establish whether the input sequence or Chromium profile teardown caused the failure. The runner revoked this trial's temporary link, removed the fixture and its allowance, and verified the normal Render worker at `dep-dcpjb8rtqb8s73b1uek0`. All three frontend origins challenged anonymous requests to the app and API. The two disposable local browser profiles were also removed. [Hosted readback](../.proof/step21-replacement-result.json)
 
-Shared usage stayed at zero on December 29 UTC. All 15 work records, 17 daily usage rows and four PDF batch receipts matched the before hashes. The final database inventory was empty and the run cost ₹0. The hosted keyboard, touch and saved-progress checks still need a passing browser run.
+Shared usage stayed at zero in that attempt on December 29 UTC. All 15 work records, 17 daily usage rows and four PDF batch receipts matched the before hashes. The final database inventory was empty and the run cost ₹0.
+
+The next attempt passed keyboard sign-in on the same protected Vercel deployment. It lost its DevTools connection during the Render deployment wait, before any PDF upload. Cleanup and readback confirmed an empty fixture inventory, the same 36 meter records, zero new requests and the normal worker at `dep-dcpjjomk1f9s73f1fjpg`. [Staging trial readback](../.proof/step21-windows-result.json)
+
+Commit `7746e9b` fixes profile teardown on Windows. A local locked-file reproduction returned Windows error 32 with the old cleanup. The new cleanup waited for the handle to close, removed the profile and left the original browser error visible. Commit `d83c4f9` lets the runner reconnect to the same tab after the deployment wait. The local Chromium check verified the same document and session storage and restored keyboard control after 75 seconds without a DevTools connection. [Windows cleanup reproduction](../.proof/step21-windows-repro.py) [Local DevTools check](../.proof/step21-devtools-repro.py)
 
 ## Step 22. On-demand Study loading passed offline
 
