@@ -327,7 +327,7 @@ function Conversation({ contentId }: { contentId: string }) {
                 {(messages.length > 0 || isStreaming || failure) && (
                     <div className="flex flex-col gap-6 max-w-4xl mx-auto p-4 md:p-6 pb-4">
                         {messages.map((msg, idx) => (
-                            <ChatBubble key={msg.id || idx} message={msg} />
+                            <ChatBubble key={msg.id || idx} message={msg} contentId={contentId} />
                         ))}
 
                         {isStreaming && (

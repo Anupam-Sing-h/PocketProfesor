@@ -105,10 +105,15 @@ def run():
             rest.post("/contents", headers=auth, json=dict(id=user, title="Axes", source_type="pdf",
                       raw_text="X and Y", status="ready")).raise_for_status()
             rest.post("/chunks", headers=auth, json=dict(content_id=user, chunk_text="X", chunk_index=0,
-                      embedding=vector)).raise_for_status()
+                      embedding=vector, metadata={"source_page": 1})).raise_for_status()
             rest.post("/chat_history", headers=auth, json=dict(content_id=user, session_id="sample",
                       role="user", message="Which axis?")).raise_for_status()
         assert isolation(client, LESSON, a, b, sql)
+        passage = f"/contents/{LESSON}/passages/0"
+        assert client.get(passage, headers=a).json() == {"text": "X", "page": 1}
+        assert client.get(passage, headers=b).status_code == 404
+        assert client.get(passage).status_code == 401
+        assert client.get(f"/contents/{LESSON}/passages/99", headers=a).status_code == 404
         assert rest.get("/contents", headers=headers(LESSON, guest=True)).json() == []
         assert rest.post("/contents", headers=b, json=dict(owner_id=LESSON, title="Foreign",
                          source_type="pdf", raw_text="")).status_code == 403
@@ -214,6 +219,11 @@ def run():
         assert len(client.get(f"/chat/history/{LESSON}", headers=a).json()["messages"]) == 2
         assert calls[5:] == ["failed generation", "embed", "stream", "generate", "embed", "stream"]
         print("Failed generation and interrupted chat retried with identical IDs and reloaded once")
+        imported_passage = f"/contents/{saved}/passages/0"
+        assert client.get(imported_passage, headers=a).json() == {"text": "Horizontal axis.", "page": None}
+        assert client.delete(f"/contents/{saved}", headers=a).is_success
+        assert client.get(imported_passage, headers=a).status_code == 404
+        print("Source passage served only to its owner and returned 404 after lesson deletion.")
 
 
 if __name__ == "__main__":

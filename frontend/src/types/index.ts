@@ -61,6 +61,11 @@ export interface QuizEvaluation {
 }
 
 // ─── Chat ───
+export interface ContentPassage {
+    text: string;
+    page: number | null;
+}
+
 export interface ChatMessage {
     id: string;
     role: "user" | "assistant";

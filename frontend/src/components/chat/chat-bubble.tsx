@@ -5,12 +5,14 @@ import ReactMarkdown from "react-markdown";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 import type { ChatMessage } from "@/types";
+import { SourcePassage } from "./source-passage";
 
 interface ChatBubbleProps {
     message: ChatMessage;
+    contentId?: string;
 }
 
-export function ChatBubble({ message }: ChatBubbleProps) {
+export function ChatBubble({ message, contentId }: ChatBubbleProps) {
     const isUser = message.role === "user";
 
     return (
@@ -50,9 +52,18 @@ export function ChatBubble({ message }: ChatBubbleProps) {
                             Sources ({message.sources.length})
                         </summary>
                         <ol className="list-decimal space-y-2 pb-3 pl-4 text-muted-foreground">
-                            {message.sources.map((source, idx) => (
-                                <li key={idx}>{typeof source === "string" ? source : source.text_preview || `Source ${idx + 1}`}</li>
-                            ))}
+                            {message.sources.map((source, idx) => {
+                                if (typeof source === "string") return <li key={idx}>{source}</li>;
+                                const index = source.chunk_index;
+                                return (
+                                    <li key={idx}>
+                                        {source.text_preview || `Source ${idx + 1}`}
+                                        {contentId && typeof index === "number" && Number.isInteger(index) && index >= 0 && (
+                                            <SourcePassage key={`${contentId}:${index}`} contentId={contentId} index={index} sourceNumber={idx + 1} />
+                                        )}
+                                    </li>
+                                );
+                            })}
                         </ol>
                     </details>
                 )}

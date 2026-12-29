@@ -49,6 +49,11 @@ class ContentSummaryListResponse(BaseModel):
     contents: List[ContentSummaryResponse]
 
 
+class ContentPassageResponse(BaseModel):
+    text: str
+    page: int | None
+
+
 # ─── Flashcards ───
 
 class GenerateRequest(BaseModel):

@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, File, Query, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, Path, Query, Request, UploadFile
 
 from app.config import settings
 from app.database import AccountRoute, supabase
@@ -9,6 +9,7 @@ from app.errors import PublicError, log_failure
 from app.limits import check_transcript_size
 from app.models.schemas import (
     ContentListResponse,
+    ContentPassageResponse,
     ContentResponse,
     ContentSummaryListResponse,
     ContentSummaryResponse,
@@ -180,6 +181,21 @@ async def get_content_summary(content_id: str):
     if not rows:
         raise PublicError(404, "Content not found")
     return rows[0]
+
+
+@router.get("/contents/{content_id}/passages/{index}", response_model=ContentPassageResponse)
+async def get_content_passage(content_id: uuid.UUID, index: Annotated[int, Path(ge=0, le=2_147_483_647)]):
+    lesson_id = str(content_id)
+    ready = supabase.table("contents").select("id").eq("id", lesson_id).eq("status", "ready").execute().data
+    if not ready:
+        raise PublicError(404, "Source passage not found.")
+    rows = (supabase.table("chunks").select("chunk_text,metadata").eq("content_id", lesson_id)
+            .eq("chunk_index", index).execute().data)
+    if not rows:
+        raise PublicError(404, "Source passage not found.")
+    metadata = rows[0]["metadata"]
+    page = metadata.get("source_page") if isinstance(metadata, dict) else None
+    return {"text": rows[0]["chunk_text"], "page": page if type(page) is int and page > 0 else None}
 
 
 @router.get("/contents/{content_id}", response_model=ContentResponse)

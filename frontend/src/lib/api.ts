@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 import type {
     Content,
+    ContentPassage,
     ContentSummary,
     FlashcardSet,
     Quiz,
@@ -243,6 +244,10 @@ class ApiClient {
 
     async getContentPreview(id: string) {
         return this.request<{ text: string }>(`/contents/${encodeURIComponent(id)}/preview`);
+    }
+
+    async getContentPassage(id: string, index: number, signal: AbortSignal) {
+        return this.request<ContentPassage>(`/contents/${encodeURIComponent(id)}/passages/${index}`, { signal });
     }
 
     async getContentSummary(id: string) {

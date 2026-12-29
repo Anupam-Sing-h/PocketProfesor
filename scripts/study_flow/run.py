@@ -399,6 +399,21 @@ def exercise(browser, pdf, identity, sql, uploads, docker_exec):
     browser.key('Enter')
     wait_for(lambda: browser.evaluate("""document.querySelector('[aria-label="Chat transcript"] details')?.open"""),
              'keyboard opened chat sources')
+    assert not browser.evaluate("performance.getEntriesByType('resource').some(entry => entry.name.includes('/passages/'))")
+    source = json.loads(sql(f"""
+        SELECT json_build_object('text', c.chunk_text, 'page', c.metadata->'source_page')
+        FROM chat_history h JOIN chunks c ON c.owner_id = h.owner_id AND c.content_id = h.content_id
+            AND c.chunk_index = (h.sources->0->>'chunk_index')::int
+        WHERE h.content_id = '{UUID(lesson.rsplit('/', 1)[1])}' AND h.role = 'assistant'
+    """))
+    assert source['page'] in (1, 2)
+    browser.button('Read source passage 1')
+    wait_for(lambda: browser.evaluate("""(() => {
+        const button = document.querySelector('[aria-expanded="true"][aria-controls][data-test-focus]');
+        const panel = button && document.getElementById(button.getAttribute('aria-controls'));
+        return panel ? [...panel.querySelectorAll('p')].map(p => p.innerText.trim()) : [];
+    })()""") == [f'Page {source["page"]}', source['text'].strip()], 'exact cited text and PDF page')
+    assert readback(sql) == before_chat_retry
     browser.send('Emulation.setTouchEmulationEnabled', enabled=True, maxTouchPoints=1)
     mobile_inputs['sources'] = browser.mobile_activate('[aria-label="Chat transcript"] summary', lambda: browser.evaluate(
         """document.querySelector('[aria-label="Chat transcript"] details')?.open === false"""))
@@ -454,7 +469,7 @@ def exercise(browser, pdf, identity, sql, uploads, docker_exec):
             'after': after, 'viewports': [[800, 820], [320, 690], [390, 600]],
             'dashboard_reload_verified': True, 'mobile_activations': mobile_inputs,
             'pdf_resume_verified': True, 'oversized_chat_draft_recovered': True, 'overview_on_demand_verified': True,
-            'signout_hides_study_data': True, 'paid_provider_calls': 0}
+            'signout_hides_study_data': True, 'exact_source_passage_verified': True, 'paid_provider_calls': 0}
 
 
 def trial(browser, *args):
