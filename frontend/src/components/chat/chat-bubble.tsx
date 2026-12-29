@@ -36,9 +36,9 @@ export function ChatBubble({ message }: ChatBubbleProps) {
                     )}
                 >
                     <span className="sr-only">{isUser ? "You" : "Assistant"}</span>
-                    <div className="prose prose-sm dark:prose-invert max-w-none
+                    <div className="prose prose-sm dark:prose-invert max-w-none [&_p]:text-inherit
                         prose-p:leading-relaxed prose-pre:bg-muted prose-pre:border prose-pre:overflow-x-auto
-                        prose-a:text-blue-500 hover:prose-a:text-blue-600">
+                        [&_a]:text-inherit [&_a]:underline">
                         <ReactMarkdown>{message.message}</ReactMarkdown>
                     </div>
                 </div>
@@ -60,7 +60,7 @@ export function ChatBubble({ message }: ChatBubbleProps) {
 
             {isUser && (
                 <Avatar aria-hidden className="h-8 w-8 shrink-0 bg-primary text-primary-foreground">
-                    <AvatarFallback className="bg-primary text-white">
+                    <AvatarFallback className="bg-primary text-primary-foreground">
                         <User className="h-4 w-4" />
                     </AvatarFallback>
                 </Avatar>

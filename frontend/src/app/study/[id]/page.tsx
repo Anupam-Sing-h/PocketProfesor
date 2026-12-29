@@ -155,11 +155,11 @@ function Dashboard({ contentId }: { contentId: string }) {
             {/* Context Header */}
             <div className="space-y-4">
                 <div className="flex items-center gap-3 mb-2">
-                    <Badge variant="outline" className={`font-medium capitalize ${content.source_type === 'youtube' ? 'text-red-500 border-red-500/30 bg-red-500/5' : 'text-blue-500 border-blue-500/30 bg-blue-500/5'}`}>
+                    <Badge variant="outline" className={`font-medium capitalize ${content.source_type === 'youtube' ? 'text-red-700 dark:text-red-300 border-red-500/30 bg-red-500/5' : 'text-blue-700 dark:text-blue-300 border-blue-500/30 bg-blue-500/5'}`}>
                         {content.source_type === 'youtube' ? <Youtube className="w-3 h-3 mr-1 inline" /> : <FileText className="w-3 h-3 mr-1 inline" />}
                         {content.source_type}
                     </Badge>
-                    <Badge variant="outline" className="font-medium capitalize text-green-500 border-green-500/30 bg-green-500/5">
+                    <Badge variant="outline" className="font-medium capitalize text-green-800 dark:text-green-300 border-green-500/30 bg-green-500/5">
                         {status}
                     </Badge>
                     <span className="text-sm text-muted-foreground">{new Date(content.created_at).toLocaleDateString()}</span>
@@ -230,7 +230,7 @@ function Dashboard({ contentId }: { contentId: string }) {
                             </div>
                             <CardTitle className="flex items-center justify-between">
                                 Flashcards
-                                {hasFlashcards && <Badge variant="secondary" className="bg-blue-500/10 text-blue-500 hover:bg-blue-500/20">{flashcardCount} cards</Badge>}
+                                {hasFlashcards && <Badge variant="secondary" className="bg-blue-500/10 text-blue-700 dark:text-blue-300">{flashcardCount} cards</Badge>}
                             </CardTitle>
                             <CardDescription className="pt-2 text-sm leading-relaxed">
                                 Review extracted key concepts, terms, and facts with interactive flip cards.
@@ -244,7 +244,7 @@ function Dashboard({ contentId }: { contentId: string }) {
                             ) : (
                                 <Button
                                     variant="outline"
-                                    className="w-full border-blue-500/30 text-blue-500 hover:bg-blue-500/10"
+                                    className="w-full border-blue-500/30 text-blue-700 hover:bg-blue-500/10 dark:text-blue-300"
                                     onClick={handleGenerateFlashcards}
                                     disabled={isGeneratingCards}
                                 >
@@ -265,7 +265,7 @@ function Dashboard({ contentId }: { contentId: string }) {
                             </div>
                             <CardTitle className="flex items-center justify-between">
                                 Quiz
-                                {hasQuiz && <Badge variant="secondary" className="bg-green-500/10 text-green-500 hover:bg-green-500/20">{quizCount} Qs</Badge>}
+                                {hasQuiz && <Badge variant="secondary" className="bg-green-500/10 text-green-800 dark:text-green-300">{quizCount} Qs</Badge>}
                             </CardTitle>
                             <CardDescription className="pt-2 text-sm leading-relaxed">
                                 Test your knowledge and comprehension with generated multiple-choice questions.
@@ -273,13 +273,13 @@ function Dashboard({ contentId }: { contentId: string }) {
                         </CardHeader>
                         <div className="p-6 pt-0 relative mt-auto">
                             {hasQuiz ? (
-                                <Button className="w-full bg-green-600 hover:bg-green-700 text-white transition-colors">
+                                <Button className="w-full bg-green-700 hover:bg-green-800 text-white transition-colors">
                                     Take Quiz <Play className="w-4 h-4 ml-2 fill-current" />
                                 </Button>
                             ) : (
                                 <Button
                                     variant="outline"
-                                    className="w-full border-green-500/30 text-green-500 hover:bg-green-500/10"
+                                    className="w-full border-green-500/30 text-green-800 hover:bg-green-500/10 dark:text-green-300"
                                     onClick={handleGenerateQuiz}
                                     disabled={isGeneratingQuiz}
                                 >
@@ -300,7 +300,7 @@ function Dashboard({ contentId }: { contentId: string }) {
                             </div>
                             <CardTitle className="flex items-center justify-between">
                                 Chat Assistant
-                                <Badge variant="secondary" className="bg-purple-500/10 text-purple-500 hover:bg-purple-500/20">Ready</Badge>
+                                <Badge variant="secondary" className="bg-purple-500/10 text-purple-700 dark:text-purple-300">Ready</Badge>
                             </CardTitle>
                             <CardDescription className="pt-2 text-sm leading-relaxed">
                                 Ask questions and dive deeper into the specific material with an AI tutor.

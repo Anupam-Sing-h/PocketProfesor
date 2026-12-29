@@ -53,12 +53,12 @@ class KeyboardBrowser(Browser):
 
 
 def sign_in(browser, identity):
-    browser.evaluate(f'''(() => {{
-        document.querySelector('#email').value = {json.dumps(identity['email'])};
-        document.querySelector('#password').value = {json.dumps(identity['password'])};
-        return true;
-    }})()''')
-    browser.click('Sign in')
+    browser.tab_to('#email')
+    browser.send('Input.insertText', text=identity['email'])
+    browser.key('Tab')
+    assert browser.focused('#password')
+    browser.send('Input.insertText', text=identity['password'])
+    browser.key('Enter')
 
 
 def resume_pdf(browser, path, identity, sql, uploads, docker_exec):

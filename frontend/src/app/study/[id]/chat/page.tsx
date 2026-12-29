@@ -206,7 +206,7 @@ function Conversation({ contentId }: { contentId: string }) {
                             Chat: {content?.title || "Loading..."}
                         </h1>
                         <div className="flex items-center gap-2 mt-1">
-                            <Badge variant="secondary" className="bg-primary/10 text-primary text-[10px] uppercase font-medium">
+                            <Badge variant="secondary" className="bg-primary/10 text-foreground text-[10px] uppercase font-medium">
                                 AI Assistant
                             </Badge>
                             <span className="text-xs text-muted-foreground hidden md:inline">Ask anything about this document</span>
