@@ -38,6 +38,16 @@ def exercise(browser, pdf, identity, sql, uploads, docker_exec, *, kind, title):
             '2027-01-04', '2027-01-06', '2027-01-11']
         assert browser.evaluate('document.querySelector(\'input[name="goal"]\').value') == 'Recall the two axes.'
         assert browser.evaluate('document.body.innerText.split("25 minutes").length - 1') == 3
+    if kind == 'mind-map':
+        topic = '[aria-label="Mind map topics"] li:first-child details > summary'
+        assert browser.text('Lesson topic map') and browser.text('Topic 2') and browser.text('Source detail')
+        browser.tab_to(topic)
+        browser.key('Enter')
+        wait_for(lambda: browser.evaluate(f'document.querySelector({json.dumps(topic)}).parentElement.open === false'),
+                 'collapsed mind map branch')
+        browser.key('Enter')
+        wait_for(lambda: browser.evaluate(f'document.querySelector({json.dumps(topic)}).parentElement.open'),
+                 'reopened mind map branch')
     browser.button('Read source passage 1')
     wait_for(lambda: browser.evaluate('''(() => {
         const trigger = document.querySelector('[data-test-focus][aria-expanded="true"]');
@@ -57,7 +67,7 @@ if __name__ == '__main__':
     parser.add_argument('--image', required=True)
     parser.add_argument('--chromium', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
-    titles = {'notes': 'Structured notes', 'schedule': 'Study schedule'}
+    titles = {'notes': 'Structured notes', 'schedule': 'Study schedule', 'mind-map': 'Mind map'}
     parser.add_argument('--kind', choices=tuple(titles), required=True)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)

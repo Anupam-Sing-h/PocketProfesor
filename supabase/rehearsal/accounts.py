@@ -262,6 +262,19 @@ def run():
             assert client.post(generate_material, headers=a, json={**request, "request_id": str(uuid4())}).status_code == 502
         assert client.get(schedule_path, headers=a).json() == schedule
         print("Schedule respected selected days and session lengths, stayed private, and survived failed regeneration.")
+        map_path = f"/study-material/{LESSON}/mind-map"
+        request = {**create, "request_id": str(uuid4()), "kind": "mind-map"}
+        with patch.object(ai_service, "client", synthetic_client):
+            mind_map = client.post(generate_material, headers=a, json=request).raise_for_status().json()
+            assert client.post(generate_material, headers=a, json=request).json() == mind_map
+        assert client.get(map_path, headers=b).status_code == 404
+        assert mind_map["data"]["branches"][0]["children"][0]["explanation"]["sources"] == [0]
+        invalid = mind_map["data"]
+        invalid = {**invalid, "branches": [invalid["branches"][0]] * 2}
+        with patch.object(study_materials, "generate_structured_json", return_value=invalid):
+            assert client.post(generate_material, headers=a, json={**request, "request_id": str(uuid4())}).status_code == 502
+        assert client.get(map_path, headers=a).json() == mind_map
+        print("Mind map linked both branch levels to the source, stayed private, and rejected duplicate branch labels.")
 
 
 if __name__ == "__main__":

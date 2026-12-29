@@ -2,9 +2,9 @@ from datetime import date, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
-MaterialKind = Literal["notes", "schedule"]
+MaterialKind = Literal["notes", "schedule", "mind-map"]
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 Explanation = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 
@@ -46,7 +46,11 @@ class ScheduleRequest(GenerationRequest):
     preferences: SchedulePreferences
 
 
-MaterialRequest = Annotated[NotesRequest | ScheduleRequest, Field(discriminator="kind")]
+class MindMapRequest(GenerationRequest):
+    kind: Literal["mind-map"]
+
+
+MaterialRequest = Annotated[NotesRequest | ScheduleRequest | MindMapRequest, Field(discriminator="kind")]
 
 
 class CitedText(MaterialModel):
@@ -72,3 +76,25 @@ class SessionTask(MaterialModel):
 class ScheduleOutline(MaterialModel):
     title: Label
     sessions: Annotated[list[SessionTask], Field(min_length=1, max_length=12)]
+
+
+class MindMapTopic(MaterialModel):
+    label: Label
+    explanation: CitedText
+
+
+class MindMapBranch(MindMapTopic):
+    children: Annotated[list[MindMapTopic], Field(max_length=4)]
+
+
+class MindMap(MaterialModel):
+    title: Label
+    root: CitedText
+    branches: Annotated[list[MindMapBranch], Field(min_length=1, max_length=5)]
+
+    @model_validator(mode="after")
+    def distinct_siblings(self):
+        for topics in [self.branches, *(branch.children for branch in self.branches)]:
+            if len({topic.label.casefold() for topic in topics}) != len(topics):
+                raise ValueError("Repeated mind map topic")
+        return self

@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { SourcePassage } from "@/components/chat/source-passage";
+import { MaterialCitations } from "@/components/study/material-citations";
+import { MindMapView } from "@/components/study/mind-map";
 import { ScheduleForm } from "@/components/study/schedule-form";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -65,15 +66,16 @@ function Material({ contentId, kind }: { contentId: string; kind: MaterialKind }
                     Based on {material.coverage.sampled} of {material.coverage.total} source passages.
                     {material.coverage.shortened > 0 && ` ${material.coverage.shortened} passages were shortened before generation.`}
                 </p>
-                {material.kind === "notes" ? material.data.sections.map((section, i) => <Card key={i}>
+                {material.kind === "notes" && material.data.sections.map((section, i) => <Card key={i}>
                     <CardHeader><CardTitle><h3>{section.heading}</h3></CardTitle></CardHeader>
                     <CardContent><ul className="list-disc space-y-3 pl-5">
                         {section.points.map((point, j) => <li key={j}>
                             <p>{point.text}</p>
-                            <Citations sources={point.sources} material={material} contentId={contentId} />
+                            <MaterialCitations sources={point.sources} evidence={material.evidence} contentId={contentId} />
                         </li>)}
                     </ul></CardContent>
-                </Card>) : <ol className="space-y-4">
+                </Card>)}
+                {material.kind === "schedule" && <ol className="space-y-4">
                     {material.data.sessions.map(session => <li key={session.date}><Card>
                         <CardHeader>
                             <CardTitle><h3>{session.title}</h3></CardTitle>
@@ -82,16 +84,12 @@ function Material({ contentId, kind }: { contentId: string; kind: MaterialKind }
                             </time> · {session.minutes} minutes</p>
                         </CardHeader>
                         <CardContent><p>{session.task.text}</p>
-                            <Citations sources={session.task.sources} material={material} contentId={contentId} />
+                            <MaterialCitations sources={session.task.sources} evidence={material.evidence} contentId={contentId} />
                         </CardContent>
                     </Card></li>)}
                 </ol>}
+                {material.kind === "mind-map" && <MindMapView map={material.data} evidence={material.evidence} contentId={contentId} />}
             </div>}
         </div>
     );
-}
-
-function Citations({ sources, material, contentId }: { sources: number[]; material: StudyMaterial; contentId: string }) {
-    return Array.from(new Set(sources)).map(index => <SourcePassage key={index} contentId={contentId}
-        index={index} sourceNumber={index + 1} sourceId={material.evidence[index]} />);
 }

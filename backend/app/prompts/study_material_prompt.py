@@ -8,3 +8,7 @@ Return one JSON object with this structure:
 NOTES_SCHEMA = '{"title":"…","sections":[{"heading":"…","points":[{"text":"…","sources":[0]}]}]}'
 SCHEDULE_SCHEMA = ('{"title":"…","sessions":[{"title":"…","task":{"text":"…","sources":[0]}}]}. '
                    'Return exactly the requested number of ordered sessions. Fit each task in the given study time.')
+MIND_MAP_SCHEMA = ('{"title":"…","root":{"text":"…","sources":[0]},"branches":[{"label":"…",'
+                   '"explanation":{"text":"…","sources":[0]},"children":[{"label":"…",'
+                   '"explanation":{"text":"…","sources":[0]}}]}]}. '
+                   'Use concise, distinct topic labels. Use an empty children array for a topic with no supported subtopic.')

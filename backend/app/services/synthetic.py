@@ -54,6 +54,16 @@ class SyntheticModels:
                  "task": {"text": "Read the passage and recall its main point.", "sources": [passages[i % len(passages)]["source"]]}}
                 for i in range(context["preferences"]["session_count"])
             ]})
+        elif prompt and prompt.startswith("Create mind-map for the learner"):
+            self._count("mind-map")
+            passages = json.loads(kwargs["contents"])["passages"]
+            text = json.dumps({"title": "Lesson topic map",
+                "root": {"text": passages[0]["excerpt"][:500], "sources": [passages[0]["source"]]},
+                "branches": [{"label": f"Topic {i + 1}",
+                    "explanation": {"text": passage["excerpt"][:500], "sources": [passage["source"]]},
+                    "children": [{"label": "Source detail", "explanation": {
+                        "text": passage["excerpt"][:500], "sources": [passage["source"]]}}]}
+                    for i, passage in enumerate(passages[:4])]})
         elif prompt is None:
             self._count("translation")
             text = "Synthetic translation fixture."

@@ -6,12 +6,13 @@ from fastapi import APIRouter
 from app.database import AccountRoute, supabase
 from app.errors import PublicError
 from app.limits import STUDY_MATERIAL_PATH
-from app.models.study_materials import MaterialKind, MaterialRequest, Notes, ScheduleOutline, ScheduleRequest
-from app.prompts.study_material_prompt import NOTES_SCHEMA, SCHEDULE_SCHEMA, STUDY_MATERIAL_SYSTEM
+from app.models.study_materials import MaterialKind, MaterialRequest, MindMap, Notes, ScheduleOutline, ScheduleRequest
+from app.prompts.study_material_prompt import MIND_MAP_SCHEMA, NOTES_SCHEMA, SCHEDULE_SCHEMA, STUDY_MATERIAL_SYSTEM
 from app.services.ai_service import generate_structured_json
 from app.usage import publish_study_material
 
 router = APIRouter(route_class=AccountRoute)
+SCHEMAS = {"notes": NOTES_SCHEMA, "schedule": SCHEDULE_SCHEMA, "mind-map": MIND_MAP_SCHEMA}
 
 
 def validate_material(request: MaterialRequest, output: object) -> tuple[dict, set[int]]:
@@ -25,6 +26,11 @@ def validate_material(request: MaterialRequest, output: object) -> tuple[dict, s
             for day, task in zip(preferences.session_dates(), outline.sessions, strict=True)
         ]}
         return data, {source for session in outline.sessions for source in session.task.sources}
+    if request.kind == "mind-map":
+        mind_map = MindMap.model_validate(output)
+        topics = [topic for branch in mind_map.branches for topic in [branch, *branch.children]]
+        sources = set(mind_map.root.sources) | {source for topic in topics for source in topic.explanation.sources}
+        return mind_map.model_dump(), sources
     notes = Notes.model_validate(output)
     return notes.model_dump(), {source for section in notes.sections for point in section.points for source in point.sources}
 
@@ -56,11 +62,11 @@ async def generate_study_material(request: MaterialRequest):
         raise PublicError(422, "This lesson has no source passages to use.", code="insufficient_source")
     evidence = {row["chunk_index"]: row["id"] for row in passages}
     context = {"passages": [{"source": row["chunk_index"], "excerpt": row["excerpt"]} for row in passages]}
-    schema = NOTES_SCHEMA
     if isinstance(request, ScheduleRequest):
-        schema = SCHEDULE_SCHEMA
         context["preferences"] = request.preferences.model_dump(include={"goal", "minutes", "session_count"})
-    output = await generate_structured_json(STUDY_MATERIAL_SYSTEM.format(kind=request.kind, schema=schema), json.dumps(context))
+    output = await generate_structured_json(
+        STUDY_MATERIAL_SYSTEM.format(kind=request.kind, schema=SCHEMAS[request.kind]), json.dumps(context),
+    )
     if output == {"insufficient_source": True}:
         raise PublicError(422, "The source passages do not support this study material.", code="insufficient_source")
     try:
