@@ -187,6 +187,16 @@ class StudyBrowser(KeyboardBrowser):
         self.tab_to(selector)
         self.key('Enter')
 
+    def open_chat_sources(self):
+        selector = '[aria-label="Chat transcript"] summary'
+        wait_for(lambda: self.evaluate(f'''Boolean(document.querySelector({json.dumps(selector)})?.getClientRects().length)
+            && document.querySelector('[role="status"].sr-only')?.textContent.trim() === 'Reply ready' '''),
+                 'the finished chat reply and its source control')
+        self.tab_to(selector)
+        self.key('Enter')
+        wait_for(lambda: self.evaluate('''document.querySelector('[aria-label="Chat transcript"] details')?.open'''),
+                 'keyboard opened chat sources')
+
     def viewport(self, width, height):
         self.send('Emulation.setDeviceMetricsOverride', width=width, height=height, deviceScaleFactor=1, mobile=width < 600)
         wait_for(lambda: self.evaluate('innerWidth') == width, 'viewport resize')
@@ -395,10 +405,7 @@ def exercise(browser, pdf, identity, sql, uploads, docker_exec):
     assert browser.evaluate('document.querySelector("[role=status].sr-only").textContent.trim()') == 'Reply ready'
     replay('/chat')
     assert readback(sql) == before_chat_retry
-    browser.tab_to('[aria-label="Chat transcript"] summary')
-    browser.key('Enter')
-    wait_for(lambda: browser.evaluate("""document.querySelector('[aria-label="Chat transcript"] details')?.open"""),
-             'keyboard opened chat sources')
+    browser.open_chat_sources()
     assert not browser.evaluate("performance.getEntriesByType('resource').some(entry => entry.name.includes('/passages/'))")
     source = json.loads(sql(f"""
         SELECT json_build_object('text', c.chunk_text, 'page', c.metadata->'source_page')
