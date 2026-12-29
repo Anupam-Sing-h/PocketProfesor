@@ -1,5 +1,7 @@
 # Step 24. Invitation pilot decision
 
+For the current decision, see [Step 26](step26-pilot-decision.md). This file records the Step 24 evidence and decision at the time.
+
 **NO-GO.** The managed synthetic restore passed. The live-model check found a missing graph relationship. Keep `pocketprofessor-staging` for synthetic testing at ₹0. Pilot eligibility, data handling and a hosted spending stop remain open. A separate approval is required before using learner data or inviting up to five trusted adults. [Approved release policy](PHASE-0.md#10-progressive-release-approved)
 
 ## Provider eligibility and data handling
