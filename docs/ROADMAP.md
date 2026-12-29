@@ -207,6 +207,8 @@ Use the source locations, immutable versions and usage measurements from Phase 3
 
 ## Slice 7. Phase 5. Simplify the application and qualify a pilot
 
+**Phase 5 closed on 29 December 2026. GO for protected synthetic staging. NO-GO for the invitation pilot.** The [Step 32 decision](step32-phase5-closeout.md) records the qualified candidate, operating limits and remaining release gates. Phase 6 stays on hold pending separate pilot approval.
+
 Keep the session, job and source contracts established in Phases 2–4.
 
 - Depends on: slice 4, 5, 6

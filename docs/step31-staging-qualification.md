@@ -16,8 +16,6 @@ Cleanup removed the temporary summaries and the second test account, revoked the
 
 The candidate passed this staging qualification and now serves the canonical staging alias. After promotion, all eight anonymous app and API probes across the checked origins still challenged for Vercel authentication. The invitation pilot remains on hold. [Protected staging](https://pocketprofessor-staging.vercel.app) [Promotion readback](../.proof/step31-vercel-readback.json)
 
-## Next
+## Phase 5 decision
 
-32. **Review pilot readiness.** Agree on the eligible provider, adult cohort, data retention and recovery targets. Confirm monitoring and stop owners, capacity limits, and which exact-candidate spending and source-quality checks remain open. Ask for a separate invitation decision when those gates are satisfied. [Pilot decision](step29-final-pilot-decision.md)
-
-Slice 8, Phase 6, is the proposed spaced-review loop. The roadmap places it after pilot approval. [Slice 8](ROADMAP.md#slice-8-phase-6-test-a-daily-review-loop)
+[Step 32](step32-phase5-closeout.md) closes Phase 5 and keeps the invitation pilot on hold.
