@@ -1,5 +1,7 @@
 # Step 26. Next-phase pilot decision
 
+The [final decision before Phase 5](step29-final-pilot-decision.md) closes Step 29 and records the proposed next steps.
+
 **NO-GO for learner data and invitations. GO for synthetic qualification on protected staging.**
 
 The [Step 27 qualification](step27-pilot-qualification.md) records the reviewed source evidence and candidate data route. The [Step 28 offline rehearsal](step28-provider-budget.md) verifies the application currency cap. Both preserve the pilot hold.
