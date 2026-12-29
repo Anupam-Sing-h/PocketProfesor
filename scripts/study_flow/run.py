@@ -197,6 +197,16 @@ class StudyBrowser(KeyboardBrowser):
         wait_for(lambda: self.evaluate('''document.querySelector('[aria-label="Chat transcript"] details')?.open'''),
                  'keyboard opened chat sources')
 
+    def reload_saved_progress(self, lesson_path, lines):
+        def restored():
+            return self.evaluate('location.pathname') == lesson_path and all(self.text(line) for line in lines)
+
+        wait_for(restored, 'saved study progress')
+        original_document = self.evaluate('performance.timeOrigin')
+        self.send('Page.reload', ignoreCache=True)
+        wait_for(lambda: self.evaluate('performance.timeOrigin') != original_document and restored(),
+                 'saved progress after a full browser reload')
+
     def viewport(self, width, height):
         self.send('Emulation.setDeviceMetricsOverride', width=width, height=height, deviceScaleFactor=1, mobile=width < 600)
         wait_for(lambda: self.evaluate('innerWidth') == width, 'viewport resize')
@@ -451,9 +461,7 @@ def exercise(browser, pdf, identity, sql, uploads, docker_exec):
 
     browser.button('Back to study dashboard')
     progress_text = ('12 cards in deck', f'Best score {score} across 1 attempt', '1 saved questions')
-    wait_for(lambda: all(browser.text(value) for value in progress_text), 'saved dashboard progress')
-    browser.send('Page.reload', ignoreCache=True)
-    wait_for(lambda: all(browser.text(value) for value in progress_text), 'dashboard progress after reload')
+    browser.reload_saved_progress(lesson, progress_text)
     browser.screenshot('saved-progress-390.png')
     app_paths = browser.evaluate("""performance.getEntriesByType('resource').map(entry => new URL(entry.name).pathname)
         .filter(path => path.startsWith('/api/'))""")
