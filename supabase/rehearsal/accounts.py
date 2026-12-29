@@ -245,6 +245,23 @@ def run():
         assert failed.status_code == 502 and client.get(notes_path, headers=a).json() == notes
         assert rest.post("/study_materials", headers=a, json={}).status_code in (401, 403)
         print("Notes stayed private, replayed with the original debit, and survived invalid regeneration.")
+        schedule_path = f"/study-material/{LESSON}/schedule"
+        request = {**create, "request_id": str(uuid4()), "kind": "schedule", "preferences": {
+            "goal": "Recall what each axis measures", "start_date": "2027-01-03", "weekdays": [0, 2],
+            "minutes": 25, "session_count": 3,
+        }}
+        with patch.object(ai_service, "client", synthetic_client):
+            schedule = client.post(generate_material, headers=a, json=request).raise_for_status().json()
+            assert client.post(generate_material, headers=a, json=request).json() == schedule
+            changed = {**request, "preferences": {**request["preferences"], "minutes": 40}}
+            assert client.post(generate_material, headers=a, json=changed).status_code == 409
+        assert client.get(schedule_path, headers=b).status_code == 404
+        assert [session["date"] for session in schedule["data"]["sessions"]] == ["2027-01-04", "2027-01-06", "2027-01-11"]
+        assert all(session["minutes"] == 25 for session in schedule["data"]["sessions"])
+        with patch.object(study_materials, "generate_structured_json", return_value={"title": "Incomplete", "sessions": []}):
+            assert client.post(generate_material, headers=a, json={**request, "request_id": str(uuid4())}).status_code == 502
+        assert client.get(schedule_path, headers=a).json() == schedule
+        print("Schedule respected selected days and session lengths, stayed private, and survived failed regeneration.")
 
 
 if __name__ == "__main__":

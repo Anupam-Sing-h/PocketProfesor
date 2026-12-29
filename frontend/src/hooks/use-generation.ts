@@ -11,7 +11,13 @@ export function useGeneration<T>(
     const [pending, setPending] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    async function run(event: React.MouseEvent) {
+    function reset() {
+        if (running.current) return;
+        request.current = null;
+        setError(null);
+    }
+
+    async function run(event: Pick<React.SyntheticEvent, "stopPropagation">) {
         event.stopPropagation();
         if (running.current) return;
         running.current = true;
@@ -32,5 +38,5 @@ export function useGeneration<T>(
         }
     }
 
-    return { pending, run, error };
+    return { pending, run, error, reset };
 }

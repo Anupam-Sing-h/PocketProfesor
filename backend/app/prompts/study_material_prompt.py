@@ -6,3 +6,5 @@ Return one JSON object with this structure:
 {schema}"""
 
 NOTES_SCHEMA = '{"title":"…","sections":[{"heading":"…","points":[{"text":"…","sources":[0]}]}]}'
+SCHEDULE_SCHEMA = ('{"title":"…","sessions":[{"title":"…","task":{"text":"…","sources":[0]}}]}. '
+                   'Return exactly the requested number of ordered sessions. Fit each task in the given study time.')

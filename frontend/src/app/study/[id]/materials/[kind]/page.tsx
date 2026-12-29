@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { SourcePassage } from "@/components/chat/source-passage";
+import { ScheduleForm } from "@/components/study/schedule-form";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useGeneration } from "@/hooks/use-generation";
 import { ApiError, api } from "@/lib/api";
-import { materialTitles, type MaterialKind, type StudyMaterial } from "@/lib/study-material";
+import { materialTitles, type MaterialKind, type SchedulePreferences, type StudyMaterial } from "@/lib/study-material";
 
 export default function StudyMaterialPage() {
     const { id, kind } = useParams<{ id: string; kind: string }>();
@@ -21,10 +22,12 @@ function Material({ contentId, kind }: { contentId: string; kind: MaterialKind }
     const [loading, setLoading] = useState(true);
     const [failed, setFailed] = useState(false);
     const [readAttempt, setReadAttempt] = useState(0);
+    const preferences = useRef<SchedulePreferences>(undefined);
     const title = materialTitles[kind];
-    const { run, pending, error } = useGeneration(
-        requestId => api.generateStudyMaterial(contentId, kind, requestId), setMaterial, true,
+    const { run, pending, error, reset } = useGeneration(
+        requestId => api.generateStudyMaterial(contentId, kind, requestId, preferences.current), setMaterial, true,
     );
+    const label = pending ? "Generating…" : error ? "Retry generation" : material ? `Regenerate ${title.toLowerCase()}` : `Generate ${title.toLowerCase()}`;
 
     useEffect(() => {
         const controller = new AbortController();
@@ -47,11 +50,14 @@ function Material({ contentId, kind }: { contentId: string; kind: MaterialKind }
                 <p role="alert">Saved material is unavailable.</p>
                 <Button onClick={() => { setFailed(false); setLoading(true); setReadAttempt(readAttempt + 1); }}>Retry loading</Button>
             </div>}
-            {!loading && !failed && (
-                <Button onClick={run} aria-disabled={pending}>
-                    {pending ? "Generating…" : error ? "Retry generation" : material ? `Regenerate ${title.toLowerCase()}` : `Generate ${title.toLowerCase()}`}
-                </Button>
-            )}
+            {!loading && !failed && (kind === "schedule" ? (
+                <ScheduleForm pending={pending} label={label} saved={material?.kind === "schedule" ? material.data.preferences : undefined}
+                    onSubmit={(event, values) => {
+                        if (JSON.stringify(preferences.current) !== JSON.stringify(values)) reset();
+                        preferences.current = values;
+                        void run(event);
+                    }} />
+            ) : <Button onClick={run} aria-disabled={pending}>{label}</Button>)}
             {error && <p role="alert">{error}</p>}
             {material && <div key={material.version} className="space-y-4" aria-label="Saved study material">
                 <h2 className="text-2xl font-semibold">{material.data.title}</h2>
@@ -59,17 +65,33 @@ function Material({ contentId, kind }: { contentId: string; kind: MaterialKind }
                     Based on {material.coverage.sampled} of {material.coverage.total} source passages.
                     {material.coverage.shortened > 0 && ` ${material.coverage.shortened} passages were shortened before generation.`}
                 </p>
-                {material.data.sections.map((section, i) => <Card key={i}>
+                {material.kind === "notes" ? material.data.sections.map((section, i) => <Card key={i}>
                     <CardHeader><CardTitle><h3>{section.heading}</h3></CardTitle></CardHeader>
                     <CardContent><ul className="list-disc space-y-3 pl-5">
                         {section.points.map((point, j) => <li key={j}>
                             <p>{point.text}</p>
-                            {Array.from(new Set(point.sources)).map(index => <SourcePassage key={index} contentId={contentId}
-                                index={index} sourceNumber={index + 1} sourceId={material.evidence[index]} />)}
+                            <Citations sources={point.sources} material={material} contentId={contentId} />
                         </li>)}
                     </ul></CardContent>
-                </Card>)}
+                </Card>) : <ol className="space-y-4">
+                    {material.data.sessions.map(session => <li key={session.date}><Card>
+                        <CardHeader>
+                            <CardTitle><h3>{session.title}</h3></CardTitle>
+                            <p className="text-sm text-muted-foreground"><time dateTime={session.date}>
+                                {new Date(`${session.date}T00:00:00`).toLocaleDateString(undefined, { dateStyle: "full" })}
+                            </time> · {session.minutes} minutes</p>
+                        </CardHeader>
+                        <CardContent><p>{session.task.text}</p>
+                            <Citations sources={session.task.sources} material={material} contentId={contentId} />
+                        </CardContent>
+                    </Card></li>)}
+                </ol>}
             </div>}
         </div>
     );
+}
+
+function Citations({ sources, material, contentId }: { sources: number[]; material: StudyMaterial; contentId: string }) {
+    return Array.from(new Set(sources)).map(index => <SourcePassage key={index} contentId={contentId}
+        index={index} sourceNumber={index + 1} sourceId={material.evidence[index]} />);
 }

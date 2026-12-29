@@ -2,17 +2,31 @@ import json
 from uuid import UUID
 
 from fastapi import APIRouter
-from pydantic import ValidationError
 
 from app.database import AccountRoute, supabase
 from app.errors import PublicError
 from app.limits import STUDY_MATERIAL_PATH
-from app.models.study_materials import MaterialKind, MaterialRequest, Notes
-from app.prompts.study_material_prompt import NOTES_SCHEMA, STUDY_MATERIAL_SYSTEM
+from app.models.study_materials import MaterialKind, MaterialRequest, Notes, ScheduleOutline, ScheduleRequest
+from app.prompts.study_material_prompt import NOTES_SCHEMA, SCHEDULE_SCHEMA, STUDY_MATERIAL_SYSTEM
 from app.services.ai_service import generate_structured_json
 from app.usage import publish_study_material
 
 router = APIRouter(route_class=AccountRoute)
+
+
+def validate_material(request: MaterialRequest, output: object) -> tuple[dict, set[int]]:
+    if isinstance(request, ScheduleRequest):
+        outline = ScheduleOutline.model_validate(output)
+        preferences = request.preferences
+        if len(outline.sessions) != preferences.session_count:
+            raise ValueError("Incomplete schedule")
+        data = {"title": outline.title, "preferences": preferences.model_dump(mode="json"), "sessions": [
+            {**task.model_dump(), "date": day.isoformat(), "minutes": preferences.minutes}
+            for day, task in zip(preferences.session_dates(), outline.sessions, strict=True)
+        ]}
+        return data, {source for session in outline.sessions for source in session.task.sources}
+    notes = Notes.model_validate(output)
+    return notes.model_dump(), {source for section in notes.sections for point in section.points for source in point.sources}
 
 
 def find_material(content_id: UUID, kind: MaterialKind, request_id: UUID | None = None):
@@ -41,20 +55,23 @@ async def generate_study_material(request: MaterialRequest):
     if not passages:
         raise PublicError(422, "This lesson has no source passages to use.", code="insufficient_source")
     evidence = {row["chunk_index"]: row["id"] for row in passages}
-    prompt = json.dumps({"passages": [{"source": row["chunk_index"], "excerpt": row["excerpt"]} for row in passages]})
-    output = await generate_structured_json(STUDY_MATERIAL_SYSTEM.format(kind=request.kind, schema=NOTES_SCHEMA), prompt)
+    context = {"passages": [{"source": row["chunk_index"], "excerpt": row["excerpt"]} for row in passages]}
+    schema = NOTES_SCHEMA
+    if isinstance(request, ScheduleRequest):
+        schema = SCHEDULE_SCHEMA
+        context["preferences"] = request.preferences.model_dump(include={"goal", "minutes", "session_count"})
+    output = await generate_structured_json(STUDY_MATERIAL_SYSTEM.format(kind=request.kind, schema=schema), json.dumps(context))
     if output == {"insufficient_source": True}:
-        raise PublicError(422, "The source passages do not support structured notes.", code="insufficient_source")
+        raise PublicError(422, "The source passages do not support this study material.", code="insufficient_source")
     try:
-        notes = Notes.model_validate(output)
-    except ValidationError:
-        raise PublicError(502, "Generated notes were incomplete or invalid.") from None
-    sources = {source for section in notes.sections for point in section.points for source in point.sources}
+        data, sources = validate_material(request, output)
+    except ValueError:
+        raise PublicError(502, "Generated study material was incomplete or invalid.") from None
     if not sources <= evidence.keys():
-        raise PublicError(502, "Generated notes cited an unavailable source passage.")
+        raise PublicError(502, "Generated study material cited an unavailable source passage.")
     payload = {
         "kind": request.kind,
-        "data": notes.model_dump(),
+        "data": data,
         "evidence": {str(source): evidence[source] for source in sorted(sources)},
         "coverage": {"sampled": len(passages), "total": passages[0]["total_passages"],
                      "shortened": sum(row["shortened"] for row in passages)},

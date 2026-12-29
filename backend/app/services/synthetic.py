@@ -45,6 +45,15 @@ class SyntheticModels:
                 {"heading": f"Passage {i + 1}", "points": [{"text": passage["excerpt"][:500],
                    "sources": [passage["source"]]}]} for i, passage in enumerate(passages[:6])
             ]})
+        elif prompt and prompt.startswith("Create schedule for the learner"):
+            self._count("schedule")
+            context = json.loads(kwargs["contents"])
+            passages = context["passages"]
+            text = json.dumps({"title": "Lesson study plan", "sessions": [
+                {"title": f"Review passage {i % len(passages) + 1}",
+                 "task": {"text": "Read the passage and recall its main point.", "sources": [passages[i % len(passages)]["source"]]}}
+                for i in range(context["preferences"]["session_count"])
+            ]})
         elif prompt is None:
             self._count("translation")
             text = "Synthetic translation fixture."

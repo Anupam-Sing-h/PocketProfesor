@@ -1,4 +1,4 @@
-export const materialTitles = { notes: "Structured notes" } as const;
+export const materialTitles = { notes: "Structured notes", schedule: "Study schedule" } as const;
 export type MaterialKind = keyof typeof materialTitles;
 
 export interface CitedText {
@@ -6,10 +6,22 @@ export interface CitedText {
     sources: number[];
 }
 
-export interface StudyMaterial {
+export interface SchedulePreferences {
+    goal: string;
+    start_date: string;
+    weekdays: number[];
+    minutes: number;
+    session_count: number;
+}
+
+interface MaterialVersion {
     version: string;
-    kind: MaterialKind;
-    data: { title: string; sections: { heading: string; points: CitedText[] }[] };
     evidence: Record<string, string>;
     coverage: { sampled: number; total: number; shortened: number };
 }
+
+export type StudyMaterial = MaterialVersion & (
+    | { kind: "notes"; data: { title: string; sections: { heading: string; points: CitedText[] }[] } }
+    | { kind: "schedule"; data: { title: string; preferences: SchedulePreferences;
+        sessions: { title: string; date: string; minutes: number; task: CitedText }[] } }
+);

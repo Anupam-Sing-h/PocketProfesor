@@ -12,7 +12,7 @@ import type {
 import { accessTokenExpiresAt, clearExpiredSession, clearSession, getAccessToken, localSessionOwner, signInRequired } from "@/lib/session";
 import { isPdfUploadId, pdfUploadFingerprint, readPdfUploads, savePdfUpload } from "@/lib/pdf-uploads";
 import { pdfBytes, pdfMiB } from "@/lib/profile";
-import type { MaterialKind, StudyMaterial } from "@/lib/study-material";
+import type { MaterialKind, SchedulePreferences, StudyMaterial } from "@/lib/study-material";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
 
@@ -256,9 +256,9 @@ class ApiClient {
         return this.request<StudyMaterial>(`/study-material/${encodeURIComponent(id)}/${kind}`, { signal });
     }
 
-    generateStudyMaterial(id: string, kind: MaterialKind, requestId: string) {
+    generateStudyMaterial(id: string, kind: MaterialKind, requestId: string, preferences?: SchedulePreferences) {
         return this.request<StudyMaterial>("/generate-study-material", { method: "POST",
-            body: JSON.stringify({ content_id: id, kind, request_id: requestId }) });
+            body: JSON.stringify({ content_id: id, kind, request_id: requestId, preferences }) });
     }
 
     async getContentSummary(id: string) {

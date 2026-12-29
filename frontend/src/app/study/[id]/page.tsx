@@ -15,6 +15,7 @@ import { useGeneration } from "@/hooks/use-generation";
 import { api } from "@/lib/api";
 import { useContentStatus } from "@/hooks/use-content-status";
 import { subscribeToSession } from "@/lib/session";
+import { materialTitles } from "@/lib/study-material";
 
 export default function StudyDashboardPage() {
     const contentId = useParams<{id: string}>().id;
@@ -219,9 +220,11 @@ function Dashboard({ contentId }: { contentId: string }) {
             {/* Action Cards */}
             <section className="space-y-4 pt-2">
                 <h2 className="text-xl font-bold tracking-tight">Activities</h2>
-                <Button asChild variant="outline" className="min-h-11">
-                    <Link href={`/study/${contentId}/materials/notes`}>Structured notes</Link>
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                    {Object.entries(materialTitles).map(([kind, label]) => <Button asChild key={kind} variant="outline" className="min-h-11">
+                        <Link href={`/study/${contentId}/materials/${kind}`}>{label}</Link>
+                    </Button>)}
+                </div>
                 <div className="grid gap-6 md:grid-cols-3">
                     <Card
                         className="glass group cursor-pointer transition-all duration-300 hover:glow-border hover:shadow-lg hover:-translate-y-1 overflow-hidden"

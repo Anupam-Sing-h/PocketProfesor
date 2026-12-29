@@ -1,9 +1,10 @@
+from datetime import date, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
-MaterialKind = Literal["notes"]
+MaterialKind = Literal["notes", "schedule"]
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 Explanation = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 
@@ -12,10 +13,40 @@ class MaterialModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class MaterialRequest(MaterialModel):
+class GenerationRequest(MaterialModel):
     content_id: UUID
     request_id: UUID
-    kind: MaterialKind
+
+
+class NotesRequest(GenerationRequest):
+    kind: Literal["notes"]
+
+
+class SchedulePreferences(MaterialModel):
+    goal: Explanation
+    start_date: Annotated[date, Field(le=date.max - timedelta(days=84))]
+    weekdays: Annotated[list[Annotated[int, Field(strict=True, ge=0, le=6)]], Field(min_length=1, max_length=7)]
+    minutes: Annotated[int, Field(strict=True, ge=10, le=120)]
+    session_count: Annotated[int, Field(strict=True, ge=1, le=12)]
+
+    @field_validator("weekdays")
+    @classmethod
+    def distinct_weekdays(cls, days: list[int]) -> list[int]:
+        if len(set(days)) != len(days):
+            raise ValueError("Choose each weekday once")
+        return days
+
+    def session_dates(self) -> list[date]:
+        return [day for offset in range(7 * self.session_count)
+                if (day := self.start_date + timedelta(days=offset)).weekday() in self.weekdays][:self.session_count]
+
+
+class ScheduleRequest(GenerationRequest):
+    kind: Literal["schedule"]
+    preferences: SchedulePreferences
+
+
+MaterialRequest = Annotated[NotesRequest | ScheduleRequest, Field(discriminator="kind")]
 
 
 class CitedText(MaterialModel):
@@ -31,3 +62,13 @@ class NotesSection(MaterialModel):
 class Notes(MaterialModel):
     title: Label
     sections: Annotated[list[NotesSection], Field(min_length=1, max_length=6)]
+
+
+class SessionTask(MaterialModel):
+    title: Label
+    task: CitedText
+
+
+class ScheduleOutline(MaterialModel):
+    title: Label
+    sessions: Annotated[list[SessionTask], Field(min_length=1, max_length=12)]
