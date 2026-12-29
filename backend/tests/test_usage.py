@@ -205,6 +205,21 @@ async def test_global_provider_limit_stops_retry_and_other_account(ledger, monke
 
 
 @pytest.mark.asyncio
+async def test_provider_pause_stops_calls_from_already_admitted_work(ledger, monkeypatch):
+    provider = Mock()
+    monkeypatch.setattr(embedding_service, "client", provider)
+    async with usage.reserve("a", "/chat", "r", 20):
+        before = read_usage(ledger)
+        monkeypatch.setattr(usage.settings, "provider_work_paused", True)
+        with pytest.raises(PublicError) as paused:
+            await embedding_service.generate_query_embedding("synthetic")
+
+    assert paused.value.code == "provider_work_paused"
+    assert read_usage(ledger) == before
+    provider.models.embed_content.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_embedding_batch_and_stream_reconcile_their_own_reports(ledger, monkeypatch):
     embedding_provider = Mock()
     embedding_provider.models.embed_content.side_effect = [

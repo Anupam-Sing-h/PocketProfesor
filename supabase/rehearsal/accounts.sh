@@ -86,6 +86,7 @@ stop_api
 pg_ctl -D data -m fast -l server.log -w restart >/dev/null
 start_api replacement
 python -Bu accounts.py replay
+PROVIDER_WORK_PAUSED=true python -Bu accounts.py paused
 python -Bu accounts.py new
 stop_api
 python -Bu ledger.py

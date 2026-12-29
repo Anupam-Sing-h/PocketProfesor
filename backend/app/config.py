@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     supabase_url: str = ""
     supabase_anon_key: str = ""
     usage_database_url: SecretStr = SecretStr("")
+    provider_work_paused: bool = False
     frontend_url: str = "http://localhost:3000"
     embedding_model: str = "models/gemini-embedding-001"
     llm_model: str = "gemini-3.5-flash-lite"

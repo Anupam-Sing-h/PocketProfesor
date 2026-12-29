@@ -33,15 +33,26 @@ def replacement(lesson, headers, provider, release, sql):
     ai_service.client = SimpleNamespace(models=Counted())
     request_id = user if step != "new" else lesson
     with TestClient(app) as client:
+        if step == "paused":
+            before = subprocess.check_output([*sql, "SELECT to_jsonb(t) FROM study_usage.daily_usage t ORDER BY day, owner"])
+            saved = client.get(f"/quiz/{lesson}", headers=headers(user)).raise_for_status().json()
+            assert saved["version_id"] == Path("version").read_text()
+            blocked = client.post("/generate-quiz", headers=headers(user),
+                                  json={"content_id": lesson, "request_id": lesson})
+            assert blocked.status_code == 503 and blocked.json()["error_code"] == "provider_work_paused"
         response = client.post("/generate-quiz", headers=headers(user),
                                json={"content_id": lesson, "request_id": request_id})
     if step == "first":
         Path("version").write_text(response.raise_for_status().json()["version_id"])
-    if step == "replay":
+    if step in {"replay", "paused"}:
         assert response.raise_for_status().json()["version_id"] == Path("version").read_text()
     attempts = len(Path("attempts").read_text().splitlines())
     versions = int(subprocess.check_output([*sql, f"SELECT count(*) FROM study_versions WHERE owner_id='{user}'"]))
     print(f"{step} HTTP {response.status_code}, provider calls {attempts}, SQL versions {versions}")
+    if step == "paused":
+        assert attempts == versions == 1
+        assert before == subprocess.check_output([*sql, "SELECT to_jsonb(t) FROM study_usage.daily_usage t ORDER BY day, owner"])
+        print("Provider stop rejected new work at HTTP 503. Saved quiz, replay, and usage stayed intact.")
     if step == "new":
         passed = (
             response.status_code == 429 and response.json().get("error_code") == "daily_usage_limit"

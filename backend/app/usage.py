@@ -152,6 +152,12 @@ class Reservation:
 _current: ContextVar[Reservation | None] = ContextVar("usage_reservation", default=None)
 
 
+def _require_provider_work_enabled() -> None:
+    if settings.provider_work_paused:
+        raise PublicError(503, "New study processing is paused. You can still open saved study material.",
+                          code="provider_work_paused")
+
+
 def confirm_chat_saved() -> None:
     if reservation := _current.get():
         reservation.chat_saved = True
@@ -207,6 +213,7 @@ def _admit(owner, path, request_id, size, fingerprint, *, pdf_job=False) -> Rese
         if not reservation.replay:
             upload_bytes = size if path in IMPORT_PATHS else 0
             if not reservation.resuming_pdf:
+                _require_provider_work_enabled()
                 # Resume can finish from saved chunks even when the provider budget is exhausted.
                 _check_usage(database, now, owner, (1, 1, 1, upload_bytes), reservation.headers)
             account_active, global_active = database.execute("""
@@ -299,6 +306,7 @@ def _settle(day: str, owner: str, delta: int) -> None:
 @asynccontextmanager
 async def provider_attempt(estimated_tokens: int, *, pdf_batch: int | None = None):
     """Debit before sending. Refund the difference only when the provider reports usage."""
+    _require_provider_work_enabled()
     reservation = _current.get()
     if reservation is None:
         if pdf_batch is not None:
