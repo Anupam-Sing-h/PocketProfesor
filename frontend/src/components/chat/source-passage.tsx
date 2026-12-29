@@ -5,10 +5,11 @@ import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import type { ContentPassage } from "@/types";
 
-export function SourcePassage({ contentId, index, sourceNumber }: {
+export function SourcePassage({ contentId, index, sourceNumber, sourceId }: {
     contentId: string;
     index: number;
     sourceNumber: number;
+    sourceId?: string;
 }) {
     const id = useId();
     const [open, setOpen] = useState(false);
@@ -19,13 +20,13 @@ export function SourcePassage({ contentId, index, sourceNumber }: {
     useEffect(() => {
         if (!open) return;
         const request = new AbortController();
-        api.getContentPassage(contentId, index, request.signal).then((result) => {
+        api.getContentPassage(contentId, index, request.signal, sourceId).then((result) => {
             if (!request.signal.aborted) setPassage(result);
         }).catch(() => {
             if (!request.signal.aborted) setFailed(true);
         });
         return () => request.abort();
-    }, [open, contentId, index, attempt]);
+    }, [open, contentId, index, sourceId, attempt]);
 
     return (
         <>

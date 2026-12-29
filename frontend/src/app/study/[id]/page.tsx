@@ -3,6 +3,7 @@
 import { type FormEvent, useId, useRef, useState, useSyncExternalStore } from "react";
 import { synthetic } from "@/lib/profile";
 import Image from "next/image";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { BookOpen, BrainCircuit, MessageSquare, Youtube, FileText, ChevronRight, Play, AlertCircle } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -218,6 +219,9 @@ function Dashboard({ contentId }: { contentId: string }) {
             {/* Action Cards */}
             <section className="space-y-4 pt-2">
                 <h2 className="text-xl font-bold tracking-tight">Activities</h2>
+                <Button asChild variant="outline" className="min-h-11">
+                    <Link href={`/study/${contentId}/materials/notes`}>Structured notes</Link>
+                </Button>
                 <div className="grid gap-6 md:grid-cols-3">
                     <Card
                         className="glass group cursor-pointer transition-all duration-300 hover:glow-border hover:shadow-lg hover:-translate-y-1 overflow-hidden"

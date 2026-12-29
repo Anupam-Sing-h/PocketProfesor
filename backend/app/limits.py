@@ -12,6 +12,7 @@ PDF_MAX_BYTES = settings.pdf_mib * 1024**2
 PDF_MAX_PAGES = 200
 TRANSCRIPT_MAX_CHARS = 200_000
 CHAT_MAX_CHARS = 4_000
+STUDY_MATERIAL_PATH = "/generate-study-material"
 
 DEFAULT_BODY_MAX_BYTES = 64 * 1024
 BODY_MAX_BYTES = {
@@ -24,6 +25,7 @@ EXPENSIVE_PATHS = {
     "/process-video-with-transcript",
     "/generate-flashcards",
     "/generate-quiz",
+    STUDY_MATERIAL_PATH,
     "/chat",
 }
 

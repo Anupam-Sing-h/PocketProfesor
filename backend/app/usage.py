@@ -13,12 +13,13 @@ from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
 from app.errors import PublicError, log_failure
+from app.limits import STUDY_MATERIAL_PATH
 
 LEASE_SECONDS = 900
 PROVIDER_TIMEOUT_MS = 60_000
 PDF_PATH = "/process-pdf"
 IMPORT_PATHS = frozenset({PDF_PATH, "/process-video", "/process-video-with-transcript"})
-REPLAY_PATHS = frozenset({"/chat", "/generate-flashcards", "/generate-quiz"})
+REPLAY_PATHS = frozenset({"/chat", "/generate-flashcards", "/generate-quiz", STUDY_MATERIAL_PATH})
 METRICS = ("jobs", "requests", "tokens", "upload_bytes")
 LIMITS = {
     "USER": (20, 80, 1_000_000, 64 * 1024**2),
@@ -168,6 +169,25 @@ def pdf_reservation() -> Reservation:
     if reservation is None or reservation.path != PDF_PATH:
         raise RuntimeError("PDF ingestion requires an active reservation")
     return reservation
+
+
+async def publish_study_material(content_id, kind, payload, sources) -> int:
+    reservation = _current.get()
+    if reservation is None or reservation.path != STUDY_MATERIAL_PATH or reservation.replay:
+        raise RuntimeError("Study material publication requires a new reservation")
+
+    def publish():
+        with _transaction() as database:
+            version, = database.execute(
+                "SELECT study_usage.publish_study_material(%s, %s, %s, %s, %s, %s, %s::uuid[])",
+                (reservation.owner, content_id, kind, reservation.request_id, reservation.lease, Jsonb(payload), sources),
+            ).fetchone()
+        return version
+
+    version = await run_in_threadpool(publish)
+    if version is None:
+        raise PublicError(409, "The lesson or source passages changed during generation.")
+    return version
 
 
 def _open_pdf_import(database, reservation: Reservation, fingerprint: str, *, create: bool) -> dict:

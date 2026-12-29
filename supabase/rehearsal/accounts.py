@@ -224,6 +224,27 @@ def run():
         assert client.delete(f"/contents/{saved}", headers=a).is_success
         assert client.get(imported_passage, headers=a).status_code == 404
         print("Source passage served only to its owner and returned 404 after lesson deletion.")
+        from app.routers import study_materials
+        from app.services.synthetic import synthetic_client
+
+        generate_material = "/generate-study-material"
+        notes_path = f"/study-material/{LESSON}/notes"
+        create = {"content_id": LESSON, "request_id": str(uuid4()), "kind": "notes"}
+        with patch.object(ai_service, "client", synthetic_client):
+            notes = client.post(generate_material, headers=a, json=create).raise_for_status().json()
+            usage = subprocess.check_output([*sql, "SELECT requests FROM study_usage.daily_usage WHERE owner='' "])
+            assert client.post(generate_material, headers=a, json=create).json() == notes
+            assert subprocess.check_output([*sql, "SELECT requests FROM study_usage.daily_usage WHERE owner='' "]) == usage
+        assert client.get(notes_path, headers=a).json() == notes
+        assert client.get(notes_path, headers=b).status_code == 404
+        assert client.get(notes_path).status_code == 401
+        assert client.post(generate_material, headers=b, json=create).status_code == 404
+        invalid = {"title": "Invalid notes", "sections": [{"heading": "Axes", "points": [{"text": "X", "sources": [999]}]}]}
+        with patch.object(study_materials, "generate_structured_json", return_value=invalid):
+            failed = client.post(generate_material, headers=a, json={**create, "request_id": str(uuid4())})
+        assert failed.status_code == 502 and client.get(notes_path, headers=a).json() == notes
+        assert rest.post("/study_materials", headers=a, json={}).status_code in (401, 403)
+        print("Notes stayed private, replayed with the original debit, and survived invalid regeneration.")
 
 
 if __name__ == "__main__":

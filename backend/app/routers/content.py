@@ -184,13 +184,16 @@ async def get_content_summary(content_id: str):
 
 
 @router.get("/contents/{content_id}/passages/{index}", response_model=ContentPassageResponse)
-async def get_content_passage(content_id: uuid.UUID, index: Annotated[int, Path(ge=0, le=2_147_483_647)]):
+async def get_content_passage(content_id: uuid.UUID, index: Annotated[int, Path(ge=0, le=2_147_483_647)],
+                              source_id: uuid.UUID | None = None):
     lesson_id = str(content_id)
     ready = supabase.table("contents").select("id").eq("id", lesson_id).eq("status", "ready").execute().data
     if not ready:
         raise PublicError(404, "Source passage not found.")
-    rows = (supabase.table("chunks").select("chunk_text,metadata").eq("content_id", lesson_id)
-            .eq("chunk_index", index).execute().data)
+    query = supabase.table("chunks").select("chunk_text,metadata").eq("content_id", lesson_id).eq("chunk_index", index)
+    if source_id is not None:
+        query = query.eq("id", str(source_id))
+    rows = query.execute().data
     if not rows:
         raise PublicError(404, "Source passage not found.")
     metadata = rows[0]["metadata"]

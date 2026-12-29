@@ -24,9 +24,9 @@ class RestProxy(BaseHTTPRequestHandler):
     prefix = "/rest/v1"
     routes = {
         "GET": {"/contents", "/flashcards", "/quizzes", "/study_progress", "/chat_history",
-                "/study_versions", "/quiz_attempts"},
+                "/study_versions", "/quiz_attempts", "/study_materials"},
         "POST": {"/rpc/match_chunks", "/rpc/activate_study_set", "/rpc/grade_quiz",
-                 "/rpc/review_flashcard", "/chat_history"},
+                 "/rpc/review_flashcard", "/rpc/study_material_passages", "/chat_history"},
     }
 
     def forward(self):

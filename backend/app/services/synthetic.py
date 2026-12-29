@@ -38,6 +38,13 @@ class SyntheticModels:
                  "options": [str(n + i) for i in range(4)], "correct_answer": str(n + 1),
                  "explanation": f"Add one to {n}."} for n in range(1, 9)
             ]})
+        elif prompt and prompt.startswith("Create notes for the learner"):
+            self._count("notes")
+            passages = json.loads(kwargs["contents"])["passages"]
+            text = json.dumps({"title": "Notes from the lesson", "sections": [
+                {"heading": f"Passage {i + 1}", "points": [{"text": passage["excerpt"][:500],
+                   "sources": [passage["source"]]}]} for i, passage in enumerate(passages[:6])
+            ]})
         elif prompt is None:
             self._count("translation")
             text = "Synthetic translation fixture."

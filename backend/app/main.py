@@ -9,7 +9,7 @@ from app.config import settings
 from app.database import database_ready
 from app.errors import handle_http_error, handle_validation_error
 from app.limits import RequestBoundary, StagingBoundary
-from app.routers import chat, content, flashcards, quiz, study_progress
+from app.routers import chat, content, flashcards, quiz, study_materials, study_progress
 from app.usage import meter_ready
 
 app = FastAPI(title="PocketProfesor API", version="1.0.0")
@@ -34,6 +34,7 @@ private.include_router(flashcards.router, tags=["Flashcards"])
 private.include_router(quiz.router, tags=["Quiz"])
 private.include_router(chat.router, tags=["Chat"])
 private.include_router(study_progress.router, tags=["Study Progress"])
+private.include_router(study_materials.router, tags=["Study Materials"])
 
 app.include_router(private)
 

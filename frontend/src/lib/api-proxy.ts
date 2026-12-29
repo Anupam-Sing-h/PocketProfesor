@@ -172,6 +172,13 @@ export function usageHeaders(response: Response) {
 }
 
 export async function upstreamError(response: Response, fallback: string) {
+    if (response.status === 422) {
+        const body = await response.json().catch(() => null);
+        if (body?.error_code === "insufficient_source") {
+            return errorResponse("There is not enough source material to generate this.", 422, "insufficient_source");
+        }
+        return errorResponse("Check the request fields and try again.", 422);
+    }
     if (response.status === 413) {
         const body = await response.json().catch(() => null);
         switch (body?.error_code) {
@@ -191,7 +198,6 @@ export async function upstreamError(response: Response, fallback: string) {
     }
     const detail = {
         401: "Please sign in to continue.",
-        422: "Check the request fields and try again.",
         429: "Too many requests. Please try again shortly.",
         503: "The service is unavailable. Please try again shortly.",
     }[response.status] ?? fallback;

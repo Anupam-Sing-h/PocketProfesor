@@ -1,0 +1,56 @@
+"""Rehearse a source-linked study material with isolated Chromium and PostgreSQL."""
+
+import argparse
+import base64
+import json
+from pathlib import Path
+
+from harness import ORIGIN, database_snapshot, run, wait_for
+from run import StudyBrowser, resume_pdf
+
+
+def exercise(browser, pdf, identity, sql, uploads, docker_exec, *, kind, title):
+    lesson, _ = resume_pdf(browser, pdf, identity, sql, uploads, docker_exec)
+    path = f'{lesson}/materials/{kind}'
+    before = database_snapshot(sql)['usage'][0]['requests']
+    browser.send('Page.navigate', url=ORIGIN + path)
+    browser.button(f'Generate {title.lower()}')
+    wait_for(lambda: browser.text('Retry generation'), 'save accepted with lost acknowledgement')
+    browser.button('Retry generation')
+    wait_for(lambda: browser.text('Based on 2 of 2 source passages.'), 'saved material and source coverage')
+    browser.send('Page.reload', ignoreCache=True)
+    wait_for(lambda: browser.text('Based on 2 of 2 source passages.'), 'the same material after reload')
+    assert browser.evaluate('location.pathname') == path
+    browser.button('Read source passage 1')
+    wait_for(lambda: browser.evaluate('''(() => {
+        const trigger = document.querySelector('[data-test-focus][aria-expanded="true"]');
+        return Boolean(trigger && document.getElementById(trigger.getAttribute('aria-controls'))?.innerText.includes('Page 1'));
+    })()'''), 'the cited PDF page')
+    browser.viewport(390, 650)
+    browser.fits_width()
+    after = database_snapshot(sql)
+    assert after['usage'][0]['requests'] == before + 1
+    assert sql('SELECT count(*) FROM study_materials') == '1'
+    assert after['active_leases'] == 0
+    return {'same_lesson_url': path, 'after': after, 'material': kind, 'paid_provider_calls': 0}
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--image', required=True)
+    parser.add_argument('--chromium', required=True, type=Path)
+    parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--kind', choices=('notes',), required=True)
+    args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=True)
+    fault = {'pending': True}
+
+    def intercept(request, answer):
+        if fault['pending'] and request['path'] == '/generate-study-material' and answer['status'] == 200:
+            fault['pending'] = False
+            return {**answer, 'status': 503, 'body': base64.b64encode(b'{"detail":"Could not confirm"}').decode()}
+        return answer
+
+    run(image=args.image, chrome=args.chromium.resolve(strict=True), output=args.output.resolve(),
+        browser_type=StudyBrowser, intercept=intercept,
+        trial=lambda *params: exercise(*params, kind=args.kind, title='Structured notes'))

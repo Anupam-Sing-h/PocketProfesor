@@ -12,6 +12,7 @@ import type {
 import { accessTokenExpiresAt, clearExpiredSession, clearSession, getAccessToken, localSessionOwner, signInRequired } from "@/lib/session";
 import { isPdfUploadId, pdfUploadFingerprint, readPdfUploads, savePdfUpload } from "@/lib/pdf-uploads";
 import { pdfBytes, pdfMiB } from "@/lib/profile";
+import type { MaterialKind, StudyMaterial } from "@/lib/study-material";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
 
@@ -246,8 +247,18 @@ class ApiClient {
         return this.request<{ text: string }>(`/contents/${encodeURIComponent(id)}/preview`);
     }
 
-    async getContentPassage(id: string, index: number, signal: AbortSignal) {
-        return this.request<ContentPassage>(`/contents/${encodeURIComponent(id)}/passages/${index}`, { signal });
+    async getContentPassage(id: string, index: number, signal: AbortSignal, sourceId?: string) {
+        const query = sourceId ? `?${new URLSearchParams({ source_id: sourceId })}` : "";
+        return this.request<ContentPassage>(`/contents/${encodeURIComponent(id)}/passages/${index}${query}`, { signal });
+    }
+
+    getStudyMaterial(id: string, kind: MaterialKind, signal: AbortSignal) {
+        return this.request<StudyMaterial>(`/study-material/${encodeURIComponent(id)}/${kind}`, { signal });
+    }
+
+    generateStudyMaterial(id: string, kind: MaterialKind, requestId: string) {
+        return this.request<StudyMaterial>("/generate-study-material", { method: "POST",
+            body: JSON.stringify({ content_id: id, kind, request_id: requestId }) });
     }
 
     async getContentSummary(id: string) {
