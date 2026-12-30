@@ -211,6 +211,8 @@ Use the source locations, immutable versions and usage measurements from Phase 3
 
 The follow-up qualification records the [timed restore](step33-timed-restore.md), [synthetic-only setup on Vercel Hobby](step34-synthetic-pilot-setup.md) and [study, accessibility and failure-path results](step35-synthetic-qualification.md). The [one-person external pilot decision](one-person-pilot-decision.md) records the narrowed scope and the checks still required before granting access. Create a separate Phase 6 task branch after pilot approval.
 
+The [Step 36 invitation decision](step36-invitation-decision.md) keeps external access on hold after reviewing the one-person pilot evidence.
+
 Keep the session, job and source contracts established in Phases 2–4.
 
 - Depends on: slice 4, 5, 6

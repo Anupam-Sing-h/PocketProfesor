@@ -2,6 +2,8 @@
 
 **30 December 2026. The synthetic test plan is approved for preparation. External access is on hold until the checks below pass and Anupam Singh authorizes the start.** This decision applies to one external tester. [Release policy](PHASE-0.md#10-progressive-release-approved) [Step 34 setup](step34-synthetic-pilot-setup.md)
 
+Step 36 reviewed the check results and kept the invitation on hold. [Readiness evidence](step36-pilot-readiness.md) [Invitation decision](step36-invitation-decision.md)
+
 ## Scope and ownership
 
 | Item | Pilot plan |
