@@ -207,11 +207,11 @@ Use the source locations, immutable versions and usage measurements from Phase 3
 
 ## Slice 7. Phase 5. Simplify the application and qualify a pilot
 
-**Phase 5 closed on 29 December 2026. GO for protected synthetic staging. NO-GO for the invitation pilot.** The [Step 32 decision](step32-phase5-closeout.md) records the qualified candidate, operating limits and remaining release gates. Phase 6 stays on hold pending separate pilot approval.
+**Phase 5 closed on 29 December 2026. GO for protected synthetic staging. NO-GO for the invitation pilot at closeout.** The [Step 32 decision](step32-phase5-closeout.md) records the qualified candidate, operating limits and release gates at that point.
 
-The follow-up qualification records the [timed restore](step33-timed-restore.md), [synthetic-only setup on Vercel Hobby](step34-synthetic-pilot-setup.md) and [study, accessibility and failure-path results](step35-synthetic-qualification.md). The [one-person external pilot decision](one-person-pilot-decision.md) records the narrowed scope and the checks still required before granting access. Create a separate Phase 6 task branch after pilot approval.
+The follow-up qualification records the [timed restore](step33-timed-restore.md), [synthetic-only setup on Vercel Hobby](step34-synthetic-pilot-setup.md) and [study, accessibility and failure-path results](step35-synthetic-qualification.md). The [one-person external pilot decision](one-person-pilot-decision.md) records the approved scope.
 
-The [Step 36 invitation decision](step36-invitation-decision.md) keeps external access on hold after reviewing the one-person pilot evidence.
+The owner confirmed the four checks and approved the supervised session on 30 December 2026. [Step 36 invitation decision](step36-invitation-decision.md)
 
 Keep the session, job and source contracts established in Phases 2–4.
 
@@ -244,7 +244,7 @@ Keep the session, job and source contracts established in Phases 2–4.
 
 ## Slice 8. Phase 6. Test a daily review loop
 
-Spaced repetition is a proposed direction. Begin only after pilot approval.
+The approved daily review pilot uses `simple-interval-v1`. [Scheduler decision](phase6-review-scheduler.md)
 
 - Depends on: slice 7
 - Files: proposed review migrations, backend review service and endpoints, home and flashcard pages, test fixtures and product measurement notes.

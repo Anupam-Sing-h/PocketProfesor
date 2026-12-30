@@ -1,8 +1,8 @@
 # One-person external pilot decision
 
-**30 December 2026. Anupam Singh approved the session scope.** The approval covers one supervised desktop Chrome session for one opt-in adult using supplied dummy material. Vercel protection stays enabled and external access stays closed pending the remaining gates and his separate approval to start. [Release policy](PHASE-0.md#10-progressive-release-approved) [Step 34 setup](step34-synthetic-pilot-setup.md)
+**30 December 2026. Anupam Singh approved the start.** The approval covers one supervised desktop Chrome session for one opt-in adult using supplied dummy material. Vercel protection stays enabled. [Release policy](PHASE-0.md#10-progressive-release-approved) [Step 34 setup](step34-synthetic-pilot-setup.md)
 
-Anupam's desktop Chrome walkthrough is recorded as owner-reported evidence. Independent scoring, earlier hosted checks and the isolated restore support the plan. Step 36 identifies the exact current frontend and backend, the 20-per-account and 20-shared daily staging limits for testing, and the outstanding gates. Native iOS VoiceOver coverage is deferred to a later mobile pilot. [Step 36 decision and evidence](step36-invitation-decision.md)
+Anupam's desktop Chrome walkthrough and final checks are recorded as owner-reported evidence. Step 36 identifies the latest recorded hosted frontend and backend and the recorded daily staging ceilings. Native iOS VoiceOver coverage is deferred to a later mobile pilot. [Step 36 decision and evidence](step36-invitation-decision.md)
 
 ## Scope and ownership
 
@@ -16,6 +16,6 @@ Anupam's desktop Chrome walkthrough is recorded as owner-reported evidence. Inde
 
 Stop on exposed or cross-account data, real data submission, an unexpected provider call or charge, a missing or drifting meter ledger, or a missed recovery target. Stop if readiness or a core study flow fails twice five minutes apart. Anupam closes tester access, pauses new provider work as appropriate, and reconciles the ledger before reopening. Preserve saved work and all meter records. [Step 32 stop and restart procedure](step32-phase5-closeout.md#stop-and-restart)
 
-## Start decision pending
+## Start decision
 
-Resolve the open evidence gaps, set the external session's limits and obtain Anupam's explicit start approval before any invitation or access grant. Phase 6 stays on hold pending that approval and starts on its own branch. [Open Step 36 gates](step36-invitation-decision.md#gates-still-open-for-external-access)
+Anupam confirmed the hosted chat, desktop accessibility, access and backup checks, and session limits. He approved starting the session. Use the protected candidate's invitation procedure for the individual tester account. [Step 36 owner confirmation](step36-invitation-decision.md#owner-confirmation-for-external-access) [Invitation procedure](pilot-hosted-release.md#how-to-invite-after-approval)
