@@ -90,7 +90,8 @@ def lesson(content, label):
         "id": content,
         "title": f"Synthetic lesson {label}",
         "source_type": "pdf",
-        "raw_text": f"Synthetic lesson {label}. A square has four equal sides and four right angles.",
+        "raw_text": f"Synthetic lesson {label}. A square has four equal sides and four right angles. "
+                    "The diagonals of a square cross at the center.",
         "status": "ready",
     }
 

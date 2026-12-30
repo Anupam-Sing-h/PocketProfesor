@@ -35,6 +35,7 @@ function Conversation({ contentId }: { contentId: string }) {
     const [loadingHistory, setLoadingHistory] = useState(true);
     const [historyFailed, setHistoryFailed] = useState(false);
     const [historyLoad, setHistoryLoad] = useState(0);
+    const [historyOpen, setHistoryOpen] = useState(false);
     const [sessionId, setSessionId] = useState<string>("");
 
     const transcript = useRef<HTMLDivElement>(null);
@@ -219,9 +220,10 @@ function Conversation({ contentId }: { contentId: string }) {
                         <Trash2 className="h-4 w-4 text-muted-foreground hover:text-destructive transition-colors" />
                     </Button>
 
-                    <Sheet>
+                    <Sheet open={historyOpen} onOpenChange={setHistoryOpen}>
                         <SheetTrigger asChild>
-                            <Button variant="outline" disabled={busy || historyFailed} className="min-h-11">
+                            <Button variant="outline" disabled={busy || historyFailed} className="min-h-11"
+                                {...(!historyOpen && { "aria-controls": undefined })}>
                                 <History className="h-4 w-4 mr-2" /> History
                             </Button>
                         </SheetTrigger>

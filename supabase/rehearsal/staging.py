@@ -27,7 +27,7 @@ def check():
     query(f"""
         INSERT INTO auth.users(id) VALUES ('{LESSON}'), ('{CONTROL}');
         INSERT INTO contents(owner_id,id,title,source_type,raw_text,status)
-        VALUES ('{LESSON}','{LESSON}','Axes','pdf','Horizontal axis','ready');
+        VALUES ('{LESSON}','{LESSON}','Axes','pdf','The horizontal axis increases toward the right and decreases toward the left. The vertical axis increases upward and decreases downward. Coordinates give the horizontal position first and the vertical position second.','ready');
     """)
     with TestClient(app, raise_server_exceptions=False) as client:
         path = f"/contents/{LESSON}"

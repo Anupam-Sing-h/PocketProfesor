@@ -8,6 +8,9 @@ from pathlib import Path
 from uuid import UUID
 
 from harness import Browser, ORIGIN, UPLOAD, database_snapshot, run, wait_for
+from app.services.synthetic_lessons import COORDINATES
+
+FIRST_PASSAGE = COORDINATES.pages[0].split(". ", 1)[0]
 
 class KeyboardBrowser(Browser):
     def __init__(self, *args):
@@ -367,7 +370,7 @@ def exercise(browser, pdf, identity, sql, uploads, docker_exec):
     assert browser.focused('button[type="submit"]')
     before_quiz_retry = readback(sql)
     assert len(dict(submitted)) == len(submitted) == 8
-    correct = sum(answer == str(index + 2) for index, (_, answer) in enumerate(submitted))
+    correct = sum(answer == question[1] for (_, answer), question in zip(submitted, COORDINATES.questions, strict=True))
     percentage = 100 * correct / 8
     score = f'{percentage:g}%'
     assert before_quiz_retry['attempts'][0]['answers'] == dict(submitted)
@@ -411,7 +414,7 @@ def exercise(browser, pdf, identity, sql, uploads, docker_exec):
     before_chat_retry = readback(sql)
     assert [row['role'] for row in before_chat_retry['chat']] == ['assistant', 'user'], before_chat_retry['usage']
     browser.key('Enter')
-    wait_for(lambda: browser.text('Synthetic chat reply.') and browser.focused(composer), 'replayed chat and composer focus')
+    wait_for(lambda: browser.text(COORDINATES.explanation) and browser.focused(composer), 'replayed chat and composer focus')
     assert browser.evaluate('document.querySelector("[role=status].sr-only").textContent.trim()') == 'Reply ready'
     replay('/chat')
     assert readback(sql) == before_chat_retry
@@ -447,7 +450,7 @@ def exercise(browser, pdf, identity, sql, uploads, docker_exec):
     wait_for(lambda: browser.text('How can I help you?'), 'new chat with history drawer closed')
     browser.button('History')
     browser.button(f'{browser.evaluate("""document.querySelector("[data-slot=sheet-content] button.w-full")?.textContent.trim()""")}')
-    wait_for(lambda: browser.text('Synthetic chat reply.') and
+    wait_for(lambda: browser.text(COORDINATES.explanation) and
              not browser.evaluate('Boolean(document.querySelector("[data-slot=sheet-content]"))'),
              'history selection restored the reply and closed the drawer')
     assert browser.evaluate(f"""document.querySelector('[aria-label="Chat transcript"]').innerText
@@ -468,12 +471,12 @@ def exercise(browser, pdf, identity, sql, uploads, docker_exec):
     lesson_id = lesson.rsplit('/', 1)[1]
     assert app_paths == [f'/api/study-overview/{lesson_id}'], app_paths
     browser.button('Show preview')
-    wait_for(lambda: browser.text('Offline handout about vertical axes.'), 'on-demand source excerpt')
+    wait_for(lambda: browser.text(FIRST_PASSAGE), 'on-demand source excerpt')
     assert browser.evaluate("""performance.getEntriesByType('resource')
         .some(entry => new URL(entry.name).pathname.endsWith('/preview'))""")
     browser.button('Sign out')
     wait_for(lambda: browser.text('Sign in to PocketProfesor'), 'the sign-in page after sign-out')
-    assert not browser.text('Offline handout about vertical axes.') and not browser.text('Study Progress')
+    assert not browser.text(FIRST_PASSAGE) and not browser.text('Study Progress')
     after = readback(sql)
     assert after == before_chat_retry
     assert after['chunks'] == pdf_ready['chunks'] and len(uploads) == 2

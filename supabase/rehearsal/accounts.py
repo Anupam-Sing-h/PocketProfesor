@@ -233,6 +233,7 @@ def run():
         print("Source passage served only to its owner and returned 404 after lesson deletion.")
         from app.routers import study_materials
         from app.services.synthetic import synthetic_client
+        from app.services.synthetic_lessons import COORDINATES
 
         generate_material = "/generate-study-material"
         notes_path = f"/study-material/{LESSON}/notes"
@@ -269,6 +270,10 @@ def run():
             assert client.post(generate_material, headers=a, json={**request, "request_id": str(uuid4())}).status_code == 502
         assert client.get(schedule_path, headers=a).json() == schedule
         print("Schedule respected selected days and session lengths, stayed private, and survived failed regeneration.")
+        rest.patch(f"/chunks?content_id=eq.{LESSON}&chunk_index=eq.0",
+                   headers=a, json={"chunk_text": COORDINATES.pages[0]}).raise_for_status()
+        rest.post("/chunks", headers=a, json=dict(content_id=LESSON, chunk_text=COORDINATES.pages[1],
+                  chunk_index=1, embedding=vector)).raise_for_status()
         map_path = f"/study-material/{LESSON}/mind-map"
         request = {**create, "request_id": str(uuid4()), "kind": "mind-map"}
         with patch.object(ai_service, "client", synthetic_client):
@@ -282,8 +287,6 @@ def run():
             assert client.post(generate_material, headers=a, json={**request, "request_id": str(uuid4())}).status_code == 502
         assert client.get(map_path, headers=a).json() == mind_map
         print("Mind map linked both branch levels to the source, stayed private, and rejected duplicate branch labels.")
-        rest.post("/chunks", headers=a, json=dict(content_id=LESSON, chunk_text="Y", chunk_index=1,
-                  embedding=vector)).raise_for_status()
         graph_path = f"/study-material/{LESSON}/knowledge-graph"
         request = {**create, "request_id": str(uuid4()), "kind": "knowledge-graph"}
         with patch.object(ai_service, "client", synthetic_client):

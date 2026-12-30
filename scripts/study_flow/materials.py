@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from harness import ORIGIN, database_snapshot, run, wait_for
+from app.services.synthetic_lessons import COORDINATES
 from run import StudyBrowser, resume_pdf
 
 
@@ -37,7 +38,7 @@ def exercise(browser, pdf, identity, sql, uploads, docker_exec, *, kind, title):
         assert browser.evaluate('document.body.innerText.split("25 minutes").length - 1') == 3
     if kind == 'mind-map':
         topic = '[aria-label="Mind map topics"] li:first-child details > summary'
-        assert browser.text('Lesson topic map') and browser.text('Topic 2') and browser.text('Source detail')
+        assert browser.text(f'{COORDINATES.title} topic map') and browser.text(COORDINATES.topics[1].label)
         browser.tab_to(topic)
         browser.key('Enter')
         wait_for(lambda: browser.evaluate(f'document.querySelector({json.dumps(topic)}).parentElement.open === false'),
@@ -48,11 +49,11 @@ def exercise(browser, pdf, identity, sql, uploads, docker_exec, *, kind, title):
     if kind == 'knowledge-graph':
         wait_for(lambda: browser.evaluate('''document.querySelector('canvas')?.getContext('2d')
                  ?.getImageData(360, 195, 1, 1).data[3] > 0'''), 'drawn relationship between the two concepts')
-        assert browser.text('is studied alongside') and browser.text('1 relationship')
-        browser.button('Concept 1')
+        assert browser.text(COORDINATES.relationship) and browser.text('1 relationship')
+        browser.button(COORDINATES.topics[0].label)
         assert browser.evaluate('document.querySelector("select").value') == 'concept-1'
         assert browser.evaluate('''document.querySelectorAll('[aria-label="Concept definitions"] dt').length''') == 1
-        browser.button('Concept 1')
+        browser.button(COORDINATES.topics[0].label)
         assert browser.evaluate('document.querySelector("select").value') == ''
     browser.button('Read source passage 1')
     wait_for(lambda: browser.evaluate('''(() => {

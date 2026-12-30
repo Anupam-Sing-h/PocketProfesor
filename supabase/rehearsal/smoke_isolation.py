@@ -220,7 +220,9 @@ def setup(client, proxy):
             conn.execute(
                 """INSERT INTO contents(owner_id,id,title,source_type,raw_text,status)
                     VALUES (%s,%s,%s,'pdf',%s,'ready')""",
-                (user, CONTENT[user], f"Synthetic lesson {label}", f"Synthetic axis lesson {label}."),
+                (user, CONTENT[user], f"Synthetic lesson {label}",
+                 "The horizontal axis increases toward the right and decreases toward the left. "
+                 "The vertical axis increases upward and decreases downward."),
             )
     sessions = []
     with transport() as remote:

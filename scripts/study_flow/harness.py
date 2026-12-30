@@ -25,6 +25,7 @@ from websockets.sync.client import connect
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT / 'backend'))
 ORIGIN = 'http://127.0.0.1:3001'
 UPLOAD = 'Offline Lesson.pdf'
 BOOT = """
@@ -353,9 +354,11 @@ def run(*, image, chrome, output, browser_type, trial, intercept):
         assert (junction / 'next/dist/bin/next').is_file()
         try:
             pdf_path = scratch / UPLOAD
+            from app.services.synthetic_lessons import COORDINATES
+
             with fitz.open() as document:
-                for line in ('Offline handout about vertical axes.', 'Offline handout about horizontal axes.'):
-                    document.new_page().insert_text((54, 54), line)
+                for page in COORDINATES.pages:
+                    assert document.new_page().insert_textbox((54, 54, 540, 160), page) >= 0
                 document.save(pdf_path)
             with ExitStack() as stack:
                 fixture_log = stack.enter_context((output / 'fixture.log').open('wb'))
