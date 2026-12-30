@@ -1,6 +1,6 @@
 # Step 36. Invitation decision
 
-**30 December 2026. Hold the invitation.** The proposed session is a supervised desktop Chrome usability test with one opt-in adult and dummy data. Anupam Singh owns monitoring, access, stop, restart and the separate start decision. [Decision for owner approval](one-person-pilot-decision.md) [Earlier Step 36 evidence](step36-pilot-readiness.md)
+**30 December 2026. Scope approved. Hold the invitation.** Anupam Singh approved one supervised desktop Chrome usability session with one opt-in adult and supplied dummy data. Keep Vercel protection enabled. Anupam owns monitoring, access, stop, restart and the separate start decision. [Scope approval](one-person-pilot-decision.md) [Earlier Step 36 evidence](step36-pilot-readiness.md)
 
 ## Evidence reviewed
 
@@ -20,6 +20,6 @@ The first external session should test whether one person can sign in, use suppl
 
 ## Slice 8 after pilot approval
 
-Start Phase 6 on a separate task branch after Anupam approves the pilot. Use the first milestone to persist explicit Again, Hard, Good and Easy ratings as review events. Record learner, stable card identity, displayed card version, server timestamp, rating and an account-scoped unique request ID. Persist the event and due-date update in one transaction. Add proof that retries and concurrent submissions apply a rating once, accounts are isolated, and regeneration preserves history while retiring superseded cards from the queue.
+Start Phase 6 on a separate task branch after Anupam gives separate approval to start the pilot. Use the first milestone to persist explicit Again, Hard, Good and Easy ratings as review events. Record learner, stable card identity, displayed card version, server timestamp, rating and an account-scoped unique request ID. Persist the event and due-date update in one transaction. Add proof that retries and concurrent submissions apply a rating once, accounts are isolated, and regeneration preserves history while retiring superseded cards from the queue.
 
 Compare a simple interval schedule with FSRS using the same fixed-clock sequences for new cards, lapses, repeated ratings, overdue reviews and timezone boundaries. Record the scheduler versions, due dates and resulting queue sizes. Use the simpler schedule for the first queue unless the comparison shows a benefit that justifies FSRS. Once the event and scheduling behavior is verified, build the due-today queue and source links. [Slice 8 plan](ROADMAP.md#slice-8-phase-6-test-a-daily-review-loop)
