@@ -209,7 +209,7 @@ Use the source locations, immutable versions and usage measurements from Phase 3
 
 **Phase 5 closed on 29 December 2026. GO for protected synthetic staging. NO-GO for the invitation pilot.** The [Step 32 decision](step32-phase5-closeout.md) records the qualified candidate, operating limits and remaining release gates. Phase 6 stays on hold pending separate pilot approval.
 
-The follow-up qualification records the [timed restore](step33-timed-restore.md), [synthetic-only setup on Vercel Hobby](step34-synthetic-pilot-setup.md) and [study, accessibility and failure-path results](step35-synthetic-qualification.md). Create a separate Phase 6 task branch after pilot approval.
+The follow-up qualification records the [timed restore](step33-timed-restore.md), [synthetic-only setup on Vercel Hobby](step34-synthetic-pilot-setup.md) and [study, accessibility and failure-path results](step35-synthetic-qualification.md). The [one-person external pilot decision](one-person-pilot-decision.md) records the narrowed scope and the checks still required before granting access. Create a separate Phase 6 task branch after pilot approval.
 
 Keep the session, job and source contracts established in Phases 2–4.
 

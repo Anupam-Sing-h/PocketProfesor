@@ -2,6 +2,8 @@
 
 **GO for operator-run synthetic qualification on the existing protected Hobby stack.** The project owner chose dummy data and confirmed there is no Vercel Pro plan. Treat this as an internal, noncommercial rehearsal. Real enrollment, learner data and paid provider use remain on hold. [Phase 5 decision](step32-phase5-closeout.md) [Vercel Hobby terms](https://vercel.com/legal/terms#4-hobby-plan)
 
+The [one-person external pilot decision](one-person-pilot-decision.md) narrows the proposed external scope to one adult using dummy data on the same protected stack. Use that record for the named owner, limits confirmation and checks before granting external access. The fictional contacts below are fixtures for the internal rehearsal.
+
 | Item | Confirmed rehearsal setup |
 | --- | --- |
 | Cohort | Use the two synthetic Auth accounts to exercise the learner and second-account cases. The fictional audience is up to five opted-in adults in India evaluating a private study workflow. The country, people and scenario are test assumptions. Only authorized operators run the rehearsal. |
