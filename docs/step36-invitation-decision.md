@@ -2,6 +2,8 @@
 
 **30 December 2026. Hold the invitation.** One opt-in adult may be considered for a protected, noncommercial usability test with dummy data after the release checks pass. Anupam Singh owns monitoring, stop, restart and the separate start decision. No invite or external grant was issued. [One-person plan](one-person-pilot-decision.md) [Step 36 evidence](step36-pilot-readiness.md)
 
+The [candidate qualification follow-up](pilot-candidate-qualification.md) records the dummy-output fix, independent scores, recovery drill and checks still open before external access.
+
 Before asking Anupam to approve an invitation, attach passing evidence for these checks.
 
 1. **Use source-specific fixtures.** Prepare two dummy lessons with distinct study outputs that give the tester meaningful tasks. Keep the deterministic provider and validate every enabled output against the source and task. Have an independent reviewer confirm at least 95% factual correctness and 95% citation accuracy, no critical errors, and useful answers and practice tasks. A sample of placeholder questions and replies fails this check even when citations in other outputs are accurate.
