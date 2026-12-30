@@ -15,9 +15,10 @@ root = here.parents[1]
 docker = ["docker", "--context", "desktop-linux"]
 step3b = sys.argv[1:] == ["--step3b-offline"]
 ingestion_trial = sys.argv[1:] == ["--step5-offline"]
+reviews = sys.argv[1:] == ["--reviews"]
 step3 = step3b or ingestion_trial or sys.argv[1:] == ["--step3"]
-if not step3 and sys.argv[1:] not in ([], ["--staging"], ["--legacy"], ["--migrations"]):
-    raise SystemExit("Usage: run.py [--legacy | --staging | --migrations | --step3 | --step3b-offline | --step5-offline]")
+if not (step3 or reviews) and sys.argv[1:] not in ([], ["--staging"], ["--legacy"], ["--migrations"]):
+    raise SystemExit("Usage: run.py [--legacy | --staging | --migrations | --step3 | --step3b-offline | --step5-offline | --reviews]")
 
 
 def archive(files: dict[str, Path | bytes]) -> bytes:
@@ -47,10 +48,13 @@ if sys.argv[1:] == ["--migrations"]:
     )
     sys.exit(0)
 
-if step3:
+if step3 or reviews:
     # Only the previously verified local image. Never build, pull or use a remote context.
     docker = ["docker", "--host", "npipe:////./pipe/dockerDesktopLinuxEngine"]
-    image = "sha256:bcb98ad5555f789b5ebdf6ea20f0f1b0169dc530267b5b200571fc08eeaabfb2"
+    image = (
+        "sha256:3cf4351ead31eae669cbb78b3cd02b4ac69c9d8e188050ff77bbbd2c57c54699" if reviews
+        else "sha256:bcb98ad5555f789b5ebdf6ea20f0f1b0169dc530267b5b200571fc08eeaabfb2"
+    )
 else:
     build = archive({
         "Dockerfile": here / "Dockerfile",
@@ -89,6 +93,15 @@ else:
     }
     if sys.argv[1:] == ["--staging"]:
         files["staging.py"] = here / "staging.py"
+    if reviews:
+        import json
+
+        from review_fixtures import compare_with_fsrs
+
+        files["rehearse.sh"] = here / "reviews.sh"
+        for name in ("reviews.py", "review_fixtures.py"):
+            files[name] = here / name
+        files["fsrs-due-times.json"] = json.dumps(compare_with_fsrs()).encode()
     if ingestion_trial:
         files["smoke.py"] = here / "ingestion_trial.py"
     elif step3:
@@ -110,9 +123,9 @@ else:
         files[module.relative_to(root / "backend").as_posix()] = module
 files["supabase/config.toml"] = here.parent / "config.toml"
 
-with TemporaryDirectory() if step3 else nullcontext() as config:
+with TemporaryDirectory() if step3 or reviews else nullcontext() as config:
     env = None
-    if step3:
+    if step3 or reviews:
         # Prevent Docker client settings from injecting inherited proxy credentials.
         docker.extend(["--config", config])
         env = {key: os.environ[key] for key in ("SystemRoot", "PATH", "TEMP", "TMP") if key in os.environ}

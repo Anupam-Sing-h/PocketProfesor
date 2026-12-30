@@ -1,0 +1,196 @@
+"""Read back reviews through FastAPI, PostgREST, and PostgreSQL in the local rehearsal."""
+
+import json
+import os
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from threading import Barrier, Thread
+from typing import ClassVar
+from uuid import uuid4
+
+import httpx
+import psycopg
+from api_check import CONTROL, LESSON, LOOPBACK, RestProxyServer
+from fastapi.testclient import TestClient
+from psycopg.types.json import Jsonb
+from review_fixtures import CHECKPOINTS, REVIEWS, queue_sizes
+
+ORIGINAL = [
+    {"front": "Which axis is horizontal?", "back": "X", "difficulty": "easy"},
+    {"front": "Which axis is vertical?", "back": "Y", "difficulty": "easy"},
+]
+EVENTS = "/flashcard_review_events"
+STATE = "/flashcard_review_state"
+ACTIVE = "/active_flashcard_reviews"
+SUBMIT = "/flashcard-review-events"
+
+
+def seed():
+    with psycopg.connect() as db:
+        for owner in (LESSON, CONTROL):
+            db.execute("INSERT INTO auth.users(id) VALUES (%s)", (owner,))
+            db.execute("""INSERT INTO contents (owner_id, id, title, source_type, raw_text, status)
+                       VALUES (%s, %s, 'Axes', 'pdf', 'Dummy', 'ready')""", (owner, LESSON))
+            db.execute("SET LOCAL ROLE authenticated")
+            db.execute("SELECT set_config('request.jwt.claims', %s, true)", (json.dumps({"sub": owner}),))
+            for _ in range(2):
+                db.execute("SELECT public.activate_study_set(%s, 'flashcards', %s, %s)",
+                           (LESSON, uuid4(), Jsonb(ORIGINAL)))
+            db.execute("SELECT public.review_flashcard(%s)", (LESSON,))
+            db.execute("RESET ROLE")
+
+
+def compare(db):
+    fsrs = json.loads(Path("fsrs-due-times.json").read_text())
+    simple = []
+    intervals = {}
+    for (card, rating, timestamp), fsrs_at, expected in zip(
+        REVIEWS, fsrs, (0, 1, 2, 4, 2, 2, 4, 5, 0, 2), strict=True
+    ):
+        now = datetime.fromisoformat(timestamp)
+        days, due = db.execute("SELECT * FROM study_private.simple_interval_v1(%s, %s, %s)",
+                               (rating, intervals.get(card, 0), now)).fetchone()
+        assert days == expected
+        assert due == now + (timedelta(days=expected) if expected else timedelta(minutes=10))
+        simple.append(due.astimezone(UTC).isoformat())
+        intervals[card] = days
+        print(f"{card:10} {rating:5} {timestamp}  {simple[-1]}  {fsrs_at}")
+    db.execute("SET TIME ZONE 'America/New_York'")
+    start = datetime.fromisoformat("2027-03-13T17:00:00+00:00")
+    assert db.execute("SELECT due_at FROM study_private.simple_interval_v1('hard', 0, %s)",
+                      (start,)).fetchone()[0] == start + timedelta(hours=24)
+    db.execute("SET TIME ZONE 'UTC'")
+    print("Due counts (simple, FSRS):")
+    for cutoff, simple_count, fsrs_count in zip(CHECKPOINTS, queue_sizes(simple), queue_sizes(fsrs), strict=True):
+        print(cutoff, simple_count, fsrs_count)
+
+
+def verify(client, rest, db, a, b):
+    deck_path = f"/flashcards/{LESSON}"
+    deck = client.get(deck_path, headers=a).raise_for_status().json()
+    card, replaced = [item["stable_card_id"] for item in deck["flashcards"]]
+    version = deck["version_id"]
+    assert db.execute("SELECT count(DISTINCT stable_card_id), count(*) FROM flashcards WHERE owner_id = %s",
+                      (LESSON,)).fetchone() == (2, 4)
+    assert rest.get(EVENTS, headers=a).raise_for_status().json() == []
+    assert rest.get(STATE, headers=a).raise_for_status().json() == []
+    assert client.post(f"/study-progress/{LESSON}/flashcard-reviewed", headers=a).is_success
+    assert rest.get(EVENTS, headers=a).raise_for_status().json() == []
+
+    payload = {"content_id": LESSON, "stable_card_id": card, "version_id": version,
+               "request_id": str(uuid4()), "rating": "good"}
+    assert client.post(SUBMIT, json=payload).status_code == 401
+    assert client.post(SUBMIT, headers=a, json={**payload, "rating": "pass"}).status_code == 422
+    assert client.post(SUBMIT, headers=a, json={**payload, "reviewed_at": "2027-01-01"}).status_code == 422
+    assert client.post(SUBMIT, headers=b, json=payload).status_code == 404
+
+    before = db.execute("SELECT clock_timestamp()").fetchone()[0]
+    barrier = Barrier(2)
+
+    def rate():
+        barrier.wait(timeout=5)
+        with TestClient(client.app) as peer:
+            return peer.post(SUBMIT, headers=a, json=payload).raise_for_status().json()
+
+    with ThreadPoolExecutor(2) as pool:
+        first, second = pool.submit(rate), pool.submit(rate)
+        receipt = first.result()
+        assert second.result() == receipt
+    reviewed_at = datetime.fromisoformat(receipt["reviewed_at"])
+    assert before <= reviewed_at <= db.execute("SELECT clock_timestamp()").fetchone()[0]
+    due_at = datetime.fromisoformat(receipt["due_at"])
+    assert due_at == reviewed_at + timedelta(days=2)
+    assert receipt["scheduler_version"] == "simple-interval-v1"
+    assert client.post(SUBMIT, headers=a, json={**payload, "rating": "hard"}).status_code == 409
+    event, = rest.get(EVENTS, headers=a).raise_for_status().json()
+    assert event["owner_id"] == LESSON and event["interval_days"] == 2
+    assert all(event[key] == value for key, value in payload.items())
+    assert db.execute("SELECT count(*) FROM flashcard_review_events").fetchone()[0] == 1
+    assert db.execute("SELECT interval_days, due_at FROM flashcard_review_state").fetchone() == (2, due_at)
+    print("Concurrent requests returned one receipt. PostgreSQL saved one event and one two-day schedule.")
+
+    for table in (EVENTS, STATE, ACTIVE):
+        assert rest.get(table, headers=b, params={"owner_id": f"eq.{LESSON}"}).raise_for_status().json() == []
+        assert rest.get(table).status_code in (401, 403)
+    for table in (EVENTS, STATE):
+        fields = ("owner_id", "content_id", "stable_card_id", "interval_days", "due_at")
+        row = event if table == EVENTS else {field: event[field] for field in fields}
+        denied = rest.post(table, headers=a, json=row)
+        assert denied.status_code == 403, (table, denied.status_code, denied.text)
+    other = client.get(deck_path, headers=b).raise_for_status().json()
+    other_payload = {**payload, "version_id": other["version_id"],
+                     "stable_card_id": other["flashcards"][0]["stable_card_id"], "rating": "easy"}
+    assert client.post(SUBMIT, headers=b, json=other_payload).raise_for_status().json()["rating"] == "easy"
+    own_event, = rest.get(EVENTS, headers=b).raise_for_status().json()
+    assert own_event["owner_id"] == CONTROL and own_event["request_id"] == payload["request_id"]
+    print("Two accounts reused a UUID on their own cards. Cross-account reads and writes were denied.")
+
+    retry = {**payload, "request_id": str(uuid4()), "rating": "again"}
+    db.execute("""CREATE FUNCTION study_private.reject_review_state() RETURNS trigger LANGUAGE plpgsql AS $$
+               BEGIN RAISE EXCEPTION 'Synthetic state write failure'; END $$""")
+    db.execute("""CREATE TRIGGER reject_review_state BEFORE UPDATE ON flashcard_review_state
+               FOR EACH ROW EXECUTE FUNCTION study_private.reject_review_state()""")
+    with TestClient(client.app, raise_server_exceptions=False) as peer:
+        assert peer.post(SUBMIT, headers=a, json=retry).status_code == 500
+    assert rest.get(EVENTS, headers=a).raise_for_status().json() == [event]
+    assert db.execute("SELECT interval_days, due_at FROM flashcard_review_state WHERE owner_id = %s",
+                      (LESSON,)).fetchone() == (2, due_at)
+    db.execute("DROP TRIGGER reject_review_state ON flashcard_review_state")
+    retry_receipt = client.post(SUBMIT, headers=a, json=retry).raise_for_status().json()
+    retry_due = datetime.fromisoformat(retry_receipt["due_at"])
+    assert retry_due - datetime.fromisoformat(retry_receipt["reviewed_at"]) == timedelta(minutes=10)
+    print("A forced state write failure rolled back the event. The same request then saved a ten-minute lapse.")
+
+    old_card = {**payload, "stable_card_id": replaced, "request_id": str(uuid4()), "rating": "hard"}
+    old_receipt = client.post(SUBMIT, headers=a, json=old_card).raise_for_status().json()
+    activate = rest.post("/rpc/activate_study_set", headers=a, json={
+        "p_content_id": LESSON, "p_kind": "flashcards", "p_request_id": str(uuid4()),
+        "p_items": [{**ORIGINAL[1], "back": "Y axis"}, ORIGINAL[0]],
+    })
+    new_version = activate.raise_for_status().json()
+    latest = client.get(deck_path, headers=a).raise_for_status().json()
+    changed, preserved = [item["stable_card_id"] for item in latest["flashcards"]]
+    assert latest["version_id"] == new_version != version and preserved == card and changed != replaced
+    queue = rest.get(ACTIVE, headers=a).raise_for_status().json()
+    assert {row["version_id"] for row in queue} == {new_version}
+    assert {row["stable_card_id"]: datetime.fromisoformat(row["due_at"]) if row["due_at"] else None
+            for row in queue} == {card: retry_due, changed: None}
+    history = rest.get(EVENTS, headers=a).raise_for_status().json()
+    assert {row["request_id"] for row in history} == {request["request_id"] for request in (payload, retry, old_card)}
+    assert {row["version_id"] for row in history} == {version}
+    assert client.post(SUBMIT, headers=a, json=payload).raise_for_status().json() == receipt
+    assert client.post(SUBMIT, headers=a, json=old_card).raise_for_status().json() == old_receipt
+    assert client.post(SUBMIT, headers=a, json={**payload, "request_id": str(uuid4())}).status_code == 409
+    assert client.post(SUBMIT, headers=a, json={**payload, "version_id": new_version, "request_id": str(uuid4())}) \
+        .raise_for_status().json()["version_id"] == new_version
+    print("Regeneration kept the unchanged card's schedule and three old receipts. The rated replacement left the queue.")
+
+
+def run():
+    from accounts import Gateway, headers
+
+    class ReviewGateway(Gateway):
+        routes: ClassVar = {**Gateway.routes, "POST": Gateway.routes["POST"] | {"/rpc/record_flashcard_review"}}
+
+    with RestProxyServer((LOOPBACK, 0), ReviewGateway) as proxy:
+        os.environ.update(SUPABASE_URL=f"http://{LOOPBACK}:{proxy.server_port}", SUPABASE_ANON_KEY="synthetic",
+                          GEMINI_API_KEY="synthetic")
+        from app.main import app
+
+        thread = Thread(target=proxy.serve_forever)
+        thread.start()
+        try:
+            with (TestClient(app) as client, httpx.Client(base_url=f"http://{LOOPBACK}:3000", trust_env=False) as rest,
+                  psycopg.connect(autocommit=True) as db):
+                compare(db)
+                verify(client, rest, db, headers(LESSON), headers(CONTROL))
+        finally:
+            proxy.shutdown()
+            thread.join()
+    print("VERIFIED")
+
+
+if __name__ == "__main__":
+    {"seed": seed, "verify": run}[sys.argv[1]]()
