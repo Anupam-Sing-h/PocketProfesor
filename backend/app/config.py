@@ -90,14 +90,17 @@ class Settings(BaseSettings):
         return self
 
     def check_hosted_profile(self, database: str):
+        request_caps = (
+            os.getenv("USAGE_USER_DAILY_REQUESTS"),
+            os.getenv("USAGE_GLOBAL_DAILY_REQUESTS"),
+        )
         if (
             os.getenv("RENDER_SERVICE_ID") != HOSTED_RENDER_SERVICE
             or os.getenv("RENDER_EXTERNAL_URL") != HOSTED_RENDER_ORIGIN
             or self.frontend_url != HOSTED_FRONTEND_ORIGIN
             or self.supabase_url != HOSTED_SUPABASE_ORIGIN
             or not re.fullmatch(r"sb_publishable_[A-Za-z0-9_-]+", self.supabase_anon_key)
-            or os.getenv("USAGE_USER_DAILY_REQUESTS") not in {"1", "2"}
-            or os.getenv("USAGE_GLOBAL_DAILY_REQUESTS") != "2"
+            or request_caps not in {("1", "2"), ("2", "2"), ("20", "20")}
             or any(key.startswith("PG") for key in os.environ)
             or os.getenv("SSLKEYLOGFILE")
             or not HOSTED_METER_CA.is_file()
