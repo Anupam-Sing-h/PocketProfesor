@@ -73,6 +73,10 @@ Change Python dependencies in `backend/pyproject.toml` and regenerate `uv.lock` 
 
 Outside the sample, use `SUPABASE_URL` and `SUPABASE_ANON_KEY` in FastAPI and the corresponding `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in Next.js. Remove legacy privileged keys from the environment. The model setting `GEMINI_API_KEY` is server-only. No live calls are approved. The configured defaults are `LLM_MODEL=gemini-3.5-flash-lite` and `EMBEDDING_MODEL=models/gemini-embedding-001`. Staging must independently confirm availability, SDK compatibility and embedding dimensions with authorized synthetic requests. Only after separate staging and cost approval, run `uv run --frozen --no-default-groups python -m tools.smoke_models --live` in `backend` with an authorized staging key. This sends two synthetic requests. Hosted upload limits, deployment settings and provider permissions remain unverified. Local checks grant no rollout approval.
 
+## Screenshots
+
+[Screenshots from the earlier app](docs/Images) show the library, study dashboard, flashcards, quizzes, and chat.
+
 ## License
 
 This project is for educational purposes.
