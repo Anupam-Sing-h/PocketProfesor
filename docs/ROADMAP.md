@@ -261,7 +261,7 @@ The approved daily review pilot uses `simple-interval-v1`. [Scheduler decision](
 
 ### Acceptance criteria
 
-- [ ] Fixed-clock tests verify due dates for all ratings, repeated submissions, day boundaries and overdue cards. A retry changes the schedule exactly once. A second account cannot see the queue.
+- [x] Fixed-clock tests verify due dates for all ratings, repeated submissions, day boundaries and overdue cards. A retry changes the schedule exactly once. A second account cannot see the first account's queue.
 - [ ] Opening or flipping a card produces no recall event. An explicit rating persists after reload and on a second device. Regeneration keeps historical reviews and excludes retired cards from the queue.
 - [ ] A missed quiz question can produce a source-linked suggestion without silently adding a duplicate. Export and deletion checks account for reviews, scheduling state and retained events.
 - [ ] A pilot report includes cohort size, observation period, denominators and cost. Wait for the day-seven window before reporting returns. Record whether to continue, revise or stop. Do not equate return rate with improved recall.
@@ -269,6 +269,7 @@ The approved daily review pilot uses `simple-interval-v1`. [Scheduler decision](
 ### Verification and rollback
 
 - Proof: L3. Seed two learners and a fixed clock, rate cards, advance time, replay a request, regenerate the deck and compare the queue and event log across sessions. Verify pilot aggregates against synthetic events first.
+- Local verification: the [scheduler rehearsal](../supabase/rehearsal/run.py) exercises due dates, retries and account isolation. The [browser rehearsal](../scripts/study_flow/reviews.py) opens Due today from Home, verifies progress after reload for two dummy accounts, checks the source link, and reads back the original rating after a retired card leaves the queue.
 - Rollback: disable scheduling and new event collection while keeping ordinary study access. Preserve review events so due dates can be recomputed.
 
 ## Slice 9. Phase 7. Choose one expansion

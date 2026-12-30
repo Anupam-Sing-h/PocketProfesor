@@ -150,7 +150,7 @@ export default function HomePage() {
         <div className="flex items-start gap-3">
           <CalendarClock aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-primary" />
           <div>
-            <h2 id="home-review" className="font-semibold">Daily review</h2>
+            <h2 id="home-review" className="font-semibold">Due today</h2>
             <p className="mt-1 text-sm text-muted-foreground">Practice new cards and revisit the ones due now.</p>
           </div>
         </div>

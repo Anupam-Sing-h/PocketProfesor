@@ -4,9 +4,11 @@ import argparse
 import base64
 import json
 from pathlib import Path
+from uuid import UUID
 
 from harness import ORIGIN, run, wait_for
-from run import StudyBrowser, resume_pdf
+from library import second_account
+from run import StudyBrowser, resume_pdf, sign_in
 
 FLIP = 'button[aria-label="Flip flashcard"]'
 RATINGS = '[role="group"][aria-label="Rate your recall"]'
@@ -29,10 +31,93 @@ def open_link(browser, selector):
     browser.key('Enter')
 
 
+def press_rating(browser, number):
+    key = str(number)
+    for event in ('rawKeyDown', 'keyUp'):
+        browser.send('Input.dispatchKeyEvent', type=event, key=key, code=f'Digit{key}',
+                     windowsVirtualKeyCode=ord(key))
+
+
+def queue_count_is(browser, count):
+    label = json.dumps(f'{count} due now')
+    return browser.evaluate(f'[...document.querySelectorAll("header span")].some(item => item.textContent === {label})')
+
+
+def reload_queue(browser, count):
+    original_document = browser.evaluate('performance.timeOrigin')
+    browser.send('Page.reload', ignoreCache=True)
+    wait_for(lambda: browser.evaluate('performance.timeOrigin') != original_document and queue_count_is(browser, count),
+             'the persisted queue after reload')
+
+
+def verify_retirement(browser, sql, identity):
+    owner = UUID(identity['owner'])
+    card = int(requests[0]['stable_card_id'])
+    lesson = UUID(requests[0]['content_id'])
+    request = UUID(requests[0]['request_id'])
+    version = UUID(requests[0]['version_id'])
+    # Make the saved card due again in the disposable fixture without waiting two days.
+    assert sql(f"""UPDATE flashcard_review_state SET due_at = now() - interval '1 second'
+        WHERE owner_id = '{owner}' AND stable_card_id = '{card}' RETURNING stable_card_id""") == str(card)
+    front = sql(f"SELECT front FROM flashcards WHERE version_id = '{version}' AND stable_card_id = '{card}'")
+    reload_queue(browser, 13)
+    assert browser.text(front)
+    regenerated = sql(f"""BEGIN;
+        SET LOCAL ROLE authenticated;
+        SELECT set_config('request.jwt.claims', '{{"sub":"{owner}"}}', true);
+        SELECT public.activate_study_set('{lesson}', 'flashcards', gen_random_uuid(), (
+            SELECT jsonb_agg(jsonb_build_object('front', c.front, 'back', c.back, 'difficulty', c.difficulty)
+                             ORDER BY c.order_index)
+            FROM public.flashcards c JOIN public.study_versions v ON v.id = c.version_id
+            WHERE c.content_id = '{lesson}' AND v.active AND c.stable_card_id <> '{card}'
+        ));
+        COMMIT;""").splitlines()[-1]
+    assert UUID(regenerated) != version
+    reload_queue(browser, 12)
+    assert not browser.text(front)
+    assert sql(f"""BEGIN;
+        SET LOCAL ROLE authenticated;
+        SELECT set_config('request.jwt.claims', '{{"sub":"{owner}"}}', true);
+        SELECT version_id, rating FROM public.flashcard_review_events
+        WHERE request_id = '{request}' AND stable_card_id = '{card}';
+        COMMIT;""").splitlines()[-1] == f'{version}|good'
+    print('The due card left the queue after regeneration. Its original receipt was still readable by the learner.',
+          flush=True)
+
+
+def verify_second_account(browser, sql):
+    other = second_account(sql)
+    owner, lesson = map(UUID, sql("SELECT owner_id, id FROM contents WHERE title = 'Other account only'").split('|'))
+    sql(f"""BEGIN;
+        SET LOCAL ROLE authenticated;
+        SELECT set_config('request.jwt.claims', '{{"sub":"{owner}"}}', true);
+        SELECT public.activate_study_set('{lesson}', 'flashcards', gen_random_uuid(),
+            '[{{"front":"Second learner question","back":"Second learner answer","difficulty":"medium"}}]'::jsonb);
+        COMMIT;""")
+    browser.click('Sign out')
+    wait_for(lambda: browser.evaluate('location.pathname === "/" && document.readyState === "complete"')
+             and browser.text('Sign in to PocketProfesor'), 'sign-in after leaving the first account')
+    sign_in(browser, other)
+    wait_for(lambda: browser.text('Synthetic staging') and browser.text('Due today'), 'the second learner’s Home')
+    open_link(browser, 'section[aria-labelledby="home-review"] a')
+    wait_for(lambda: queue_count_is(browser, 1) and browser.text('Second learner question'), 'the isolated queue')
+    assert not browser.text('Offline Lesson')
+    browser.tab_to(FLIP)
+    browser.key(' ')
+    wait_for(lambda: browser.text('Second learner answer') and browser.text('It came to mind easily'), 'the revealed card')
+    press_rating(browser, 4)
+    wait_for(lambda: browser.text('Easy saved.') and browser.text('caught up'), 'the second rating receipt')
+    reload_queue(browser, 0)
+    assert browser.text('Next review') and not browser.text('Offline Lesson')
+    assert sql(f"SELECT rating FROM flashcard_review_events WHERE owner_id = '{owner}'") == 'easy'
+    assert sql('SELECT count(*) FROM flashcard_review_events') == '2'
+    print('The second learner saw only their own due card. Their rating persisted after reload.', flush=True)
+
+
 def exercise(browser, pdf, identity, sql, uploads, docker_exec):
     lesson, ready = resume_pdf(browser, pdf, identity, sql, uploads, docker_exec)
     browser.send('Page.navigate', url=ORIGIN)
-    wait_for(lambda: browser.text('Open review queue'), 'the home review link')
+    wait_for(lambda: browser.text('Due today') and browser.text('Open review queue'), 'the Due today entry on Home')
     open_link(browser, 'section[aria-labelledby="home-review"] a')
     wait_for(lambda: browser.text('caught up'), 'the empty queue before generation')
 
@@ -53,8 +138,7 @@ def exercise(browser, pdf, identity, sql, uploads, docker_exec):
     browser.fits_width()
     browser.screenshot('daily-review-320.png')
     assert sql('SELECT count(*) FROM flashcard_review_events') == '0'
-    browser.send('Input.dispatchKeyEvent', type='rawKeyDown', key='3', code='Digit3', windowsVirtualKeyCode=51)
-    browser.send('Input.dispatchKeyEvent', type='keyUp', key='3', code='Digit3', windowsVirtualKeyCode=51)
+    press_rating(browser, 3)
     wait_for(lambda: browser.text('Could not confirm the rating'), 'the dropped response message')
     assert sql('SELECT rating FROM flashcard_review_events') == 'good'
     browser.button('Retry rating')
@@ -65,10 +149,7 @@ def exercise(browser, pdf, identity, sql, uploads, docker_exec):
     browser.viewport(960, 820)
     browser.screenshot('daily-review-after-rating.png')
 
-    original_document = browser.evaluate('performance.timeOrigin')
-    browser.send('Page.reload', ignoreCache=True)
-    wait_for(lambda: browser.evaluate('performance.timeOrigin') != original_document and browser.text('11 due now'),
-             'the persisted queue after reload')
+    reload_queue(browser, 11)
     open_link(browser, f'a[href="{lesson}#lesson-source"]')
     wait_for(lambda: browser.focused('#lesson-source'), 'focus on the source preview heading')
     browser.button('Show preview')
@@ -114,9 +195,12 @@ def exercise(browser, pdf, identity, sql, uploads, docker_exec):
     wait_for(lambda: browser.text('12 due now'), 'the queue with the added card')
     print('One missed question was already in the deck. The distinct question entered only after an explicit add.',
           flush=True)
+    verify_retirement(browser, sql, identity)
+    verify_second_account(browser, sql)
     return {'same_lesson_url': lesson, 'after': ready, 'rating_retries': 2, 'rating_events': 1,
             'cards_after_explicit_add': 13, 'duplicate_suggestion_verified': True,
-            'source_opened': True, 'review_viewports': [320, 960]}
+            'source_opened': True, 'review_viewports': [320, 960], 'accounts_verified': 2,
+            'retired_card_excluded': True, 'retired_card_receipt_readable': True}
 
 
 def trial(browser, *args):
