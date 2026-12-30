@@ -6,7 +6,7 @@ from pydantic import AwareDatetime, BaseModel, Field
 
 from app.database import AccountRoute, supabase
 from app.errors import PublicError
-from app.models.schemas import FlashcardSetResponse, GenerateRequest
+from app.models.schemas import FlashcardResponse, FlashcardSetResponse, GenerateRequest
 from app.prompts.flashcard_prompt import FLASHCARD_SYSTEM_PROMPT, FLASHCARD_USER_PROMPT
 from app.services.ai_service import generate_structured_json
 from app.services.study_sets import activate, find_version, source_text
@@ -26,6 +26,27 @@ class ReviewEventResponse(ReviewEventRequest):
     reviewed_at: AwareDatetime
     due_at: AwareDatetime
     scheduler_version: str
+
+
+class QueuedFlashcard(FlashcardResponse):
+    content_id: UUID
+    version_id: UUID
+    lesson_title: str
+    due_at: AwareDatetime | None
+
+
+class ReviewQueueResponse(BaseModel):
+    cards: list[QueuedFlashcard]
+    due_count: int
+    checked_at: AwareDatetime
+    next_due_at: AwareDatetime | None
+
+
+@router.get("/review-queue", response_model=ReviewQueueResponse)
+def read_review_queue(content_id: UUID | None = None):
+    return supabase.rpc("flashcard_review_queue", {
+        "p_content_id": str(content_id) if content_id else None,
+    }).execute().data
 
 
 @router.post("/flashcard-review-events", response_model=ReviewEventResponse)

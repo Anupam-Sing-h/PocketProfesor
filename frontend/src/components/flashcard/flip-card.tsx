@@ -15,13 +15,13 @@ export function FlipCard({ flashcard, isFlipped, className, ...buttonProps }: Fl
 
     return (
         <button
+            aria-keyshortcuts="ArrowLeft ArrowRight"
             {...buttonProps}
             type="button"
             className={cn("flip-card touch-pan-y w-full rounded-2xl cursor-pointer group focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring", className)}
             aria-label="Flip flashcard"
             aria-pressed={isFlipped}
             aria-describedby={isFlipped ? `${id}-answer` : `${id}-question`}
-            aria-keyshortcuts="ArrowLeft ArrowRight"
         >
             <span className={cn("flip-card-inner pointer-events-none grid min-h-64 sm:min-h-80 w-full", isFlipped && "flipped")}>
                 <span aria-hidden={isFlipped} className={cn("flip-card-front", faceClass)}>

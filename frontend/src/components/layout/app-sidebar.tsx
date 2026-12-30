@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Home, Library, GraduationCap } from "lucide-react";
+import { Home, Library, GraduationCap, CalendarClock } from "lucide-react";
 import {
     Sidebar,
     SidebarContent,
@@ -20,6 +20,7 @@ import { ThemeToggle } from "@/components/layout/theme-toggle";
 
 const navItems = [
     { title: "Home", href: "/", icon: Home },
+    { title: "Daily review", href: "/review", icon: CalendarClock },
     { title: "Library", href: "/library", icon: Library },
 ];
 

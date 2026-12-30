@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { BookOpen, ChevronLeft, ChevronRight, RotateCcw, ArrowLeft } from "lucide-react";
+import { BookOpen, CalendarClock, ChevronLeft, ChevronRight, RotateCcw, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { PageLoading } from "@/components/ui/page-loading";
@@ -109,7 +110,7 @@ function Deck({ contentId }: { contentId: string }) {
                         <ArrowLeft className="h-5 w-5" />
                     </Button>
                     <div>
-                        <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Flashcards Review</h1>
+                        <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Browse flashcards</h1>
                         <p role="status" className="text-sm text-muted-foreground mt-1">
                             Card {currentIndex + 1} of {flashcards.length}
                             <span className="sr-only">
@@ -118,10 +119,15 @@ function Deck({ contentId }: { contentId: string }) {
                         </p>
                     </div>
                 </div>
-                <Button variant="outline" onClick={handleGenerate} aria-disabled={isGenerating} className="min-h-11">
-                    <RotateCcw className="h-4 w-4 mr-2" />
-                    {isGenerating ? "Regenerating..." : generationError ? "Retry generation" : "Regenerate"}
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                    <Button asChild className="min-h-11">
+                        <Link href={`/review/${contentId}`}><CalendarClock className="size-4" aria-hidden="true" /> Review due cards</Link>
+                    </Button>
+                    <Button variant="outline" onClick={handleGenerate} aria-disabled={isGenerating} className="min-h-11">
+                        <RotateCcw className="size-4" aria-hidden="true" />
+                        {isGenerating ? "Regenerating..." : generationError ? "Retry generation" : "Regenerate"}
+                    </Button>
+                </div>
             </div>
 
             {generationError && <p role="alert" className="text-sm">Could not confirm generation. {generationError}</p>}

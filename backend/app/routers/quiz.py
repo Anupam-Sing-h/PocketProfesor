@@ -1,4 +1,8 @@
+from typing import Literal
+from uuid import UUID
+
 from fastapi import APIRouter
+from pydantic import BaseModel, Field
 
 from app.database import AccountRoute, supabase
 from app.errors import PublicError
@@ -13,6 +17,26 @@ from app.services.ai_service import generate_structured_json
 from app.services.study_sets import activate, find_version, source_text
 
 router = APIRouter(route_class=AccountRoute)
+
+
+class QuizReviewCardRequest(BaseModel, extra="forbid"):
+    content_id: UUID
+    version_id: UUID
+    question_id: int = Field(strict=True, gt=0, le=2**63 - 1)
+
+
+class QuizReviewCardResponse(BaseModel):
+    status: Literal["added", "already_added"]
+
+
+@router.post("/quiz/review-card", response_model=QuizReviewCardResponse)
+def add_review_card(request: QuizReviewCardRequest):
+    status = supabase.rpc("add_quiz_review_card", {
+        f"p_{field}": value for field, value in request.model_dump(mode="json").items()
+    }).execute().data
+    if status == "missing":
+        raise PublicError(404, "Missed quiz question not found.")
+    return {"status": status}
 
 
 def read_quiz(content_id: str, version: str | None):

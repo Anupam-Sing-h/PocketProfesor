@@ -7,7 +7,6 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Barrier, Thread
-from typing import ClassVar
 from uuid import uuid4
 
 import httpx
@@ -25,6 +24,7 @@ EVENTS = "/flashcard_review_events"
 STATE = "/flashcard_review_state"
 ACTIVE = "/active_flashcard_reviews"
 SUBMIT = "/flashcard-review-events"
+QUEUE = "/review-queue"
 
 
 def seed():
@@ -76,6 +76,11 @@ def verify(client, rest, db, a, b):
                       (LESSON,)).fetchone() == (2, 4)
     assert rest.get(EVENTS, headers=a).raise_for_status().json() == []
     assert rest.get(STATE, headers=a).raise_for_status().json() == []
+    assert client.get(QUEUE).status_code == 401
+    initial = client.get(QUEUE, headers=a).raise_for_status().json()
+    assert initial["due_count"] == 2 and initial["next_due_at"] is None
+    assert [item["stable_card_id"] for item in initial["cards"]] == [card, replaced]
+    assert client.get(QUEUE, headers=a, params={"content_id": str(uuid4())}).json()["cards"] == []
     assert client.post(f"/study-progress/{LESSON}/flashcard-reviewed", headers=a).is_success
     assert rest.get(EVENTS, headers=a).raise_for_status().json() == []
 
@@ -109,6 +114,10 @@ def verify(client, rest, db, a, b):
     assert all(event[key] == value for key, value in payload.items())
     assert db.execute("SELECT count(*) FROM flashcard_review_events").fetchone()[0] == 1
     assert db.execute("SELECT interval_days, due_at FROM flashcard_review_state").fetchone() == (2, due_at)
+    limited = client.get(QUEUE, headers=a, params={"content_id": LESSON}).raise_for_status().json()
+    assert limited["due_count"] == 1 and limited["cards"][0]["stable_card_id"] == replaced
+    assert datetime.fromisoformat(limited["next_due_at"]) == due_at
+    assert all(item["stable_card_id"] not in (card, replaced) for item in client.get(QUEUE, headers=b).json()["cards"])
     print("Concurrent requests returned one receipt. PostgreSQL saved one event and one two-day schedule.")
 
     for table in (EVENTS, STATE, ACTIVE):
@@ -168,13 +177,36 @@ def verify(client, rest, db, a, b):
     print("Regeneration kept the unchanged card's schedule and three old receipts. The rated replacement left the queue.")
 
 
+def verify_quiz_suggestion(client, db, a, b):
+    with db.transaction():
+        db.execute("SET LOCAL ROLE authenticated")
+        db.execute("SELECT set_config('request.jwt.claims', %s, true)", (json.dumps({"sub": LESSON}),))
+        version = db.execute("SELECT public.activate_study_set(%s, 'quiz', %s, %s)", (LESSON, uuid4(), Jsonb([
+            {"question": "Which axis measures change over time?", "options": ["X", "Y", "Both", "Neither"],
+             "correct_answer": "X", "explanation": "Time goes along X."}
+        ]))).fetchone()[0]
+        question = db.execute("SELECT id FROM public.quizzes WHERE version_id = %s", (version,)).fetchone()[0]
+    payload = {"content_id": LESSON, "version_id": str(version), "question_id": question}
+    suggest = "/quiz/review-card"
+    assert client.post(suggest, headers=a, json=payload).status_code == 404
+    client.post("/quiz/evaluate", headers=a, json={"content_id": LESSON, "version_id": str(version),
+                "request_id": str(uuid4()), "answers": {str(question): "Y"}}).raise_for_status()
+    before = client.get(QUEUE, headers=a).json()["due_count"]
+    assert client.post(suggest, headers=b, json=payload).status_code == 404
+    assert client.post(suggest, headers=a, json=payload).raise_for_status().json() == {"status": "added"}
+    assert client.post(suggest, headers=a, json=payload).raise_for_status().json() == {"status": "already_added"}
+    added = client.get(QUEUE, headers=a).raise_for_status().json()
+    assert added["due_count"] == before + 1
+    assert [(card["front"], card["back"]) for card in added["cards"] if "change over time" in card["front"]] == [
+        ("Which axis measures change over time?", "X")
+    ]
+    print("The scoped queue hid future and foreign cards. A missed question appeared only after one explicit add.")
+
+
 def run():
     from accounts import Gateway, headers
 
-    class ReviewGateway(Gateway):
-        routes: ClassVar = {**Gateway.routes, "POST": Gateway.routes["POST"] | {"/rpc/record_flashcard_review"}}
-
-    with RestProxyServer((LOOPBACK, 0), ReviewGateway) as proxy:
+    with RestProxyServer((LOOPBACK, 0), Gateway) as proxy:
         os.environ.update(SUPABASE_URL=f"http://{LOOPBACK}:{proxy.server_port}", SUPABASE_ANON_KEY="synthetic",
                           GEMINI_API_KEY="synthetic")
         from app.main import app
@@ -186,6 +218,7 @@ def run():
                   psycopg.connect(autocommit=True) as db):
                 compare(db)
                 verify(client, rest, db, headers(LESSON), headers(CONTROL))
+                verify_quiz_suggestion(client, db, headers(LESSON), headers(CONTROL))
         finally:
             proxy.shutdown()
             thread.join()

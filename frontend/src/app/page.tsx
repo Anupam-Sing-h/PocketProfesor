@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Upload, Youtube, FileText, CheckCircle2, XCircle, Loader2 } from "lucide-react";
+import { Upload, Youtube, FileText, CheckCircle2, XCircle, Loader2, CalendarClock } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -144,6 +144,17 @@ export default function HomePage() {
             {synthetic ? "Use the supplied dummy PDFs. Study responses are generated from those lessons without a live provider." : "Paste a YouTube URL or upload a PDF to generate flashcards, quizzes, and chat with AI"}
           </p>
         </div>
+      </section>
+
+      <section aria-labelledby="home-review" className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-card p-5 sm:p-6">
+        <div className="flex items-start gap-3">
+          <CalendarClock aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-primary" />
+          <div>
+            <h2 id="home-review" className="font-semibold">Daily review</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Practice new cards and revisit the ones due now.</p>
+          </div>
+        </div>
+        <Button asChild className="min-h-11"><Link href="/review">Open review queue</Link></Button>
       </section>
 
       {/* Upload Cards */}
