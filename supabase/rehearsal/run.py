@@ -1,5 +1,6 @@
 """Build from public dependencies, then supply application files only to an isolated run."""
 
+import json
 import os
 import re
 import subprocess
@@ -9,6 +10,7 @@ from contextlib import nullcontext
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic
 
 here = Path(__file__).resolve().parent
 root = here.parents[1]
@@ -16,9 +18,10 @@ docker = ["docker", "--context", "desktop-linux"]
 step3b = sys.argv[1:] == ["--step3b-offline"]
 ingestion_trial = sys.argv[1:] == ["--step5-offline"]
 reviews = sys.argv[1:] == ["--reviews"]
+review_backup = len(sys.argv) == 3 and sys.argv[1] == "--review-backup"
 step3 = step3b or ingestion_trial or sys.argv[1:] == ["--step3"]
-if not (step3 or reviews) and sys.argv[1:] not in ([], ["--staging"], ["--legacy"], ["--migrations"]):
-    raise SystemExit("Usage: run.py [--legacy | --staging | --migrations | --step3 | --step3b-offline | --step5-offline | --reviews]")
+if not (step3 or reviews or review_backup) and sys.argv[1:] not in ([], ["--staging"], ["--legacy"], ["--migrations"]):
+    raise SystemExit("Usage: run.py [--legacy | --staging | --migrations | --step3 | --step3b-offline | --step5-offline | --reviews | --review-backup OUTPUT]")
 
 
 def archive(files: dict[str, Path | bytes]) -> bytes:
@@ -48,11 +51,11 @@ if sys.argv[1:] == ["--migrations"]:
     )
     sys.exit(0)
 
-if step3 or reviews:
+if step3 or reviews or review_backup:
     # Only the previously verified local image. Never build, pull or use a remote context.
     docker = ["docker", "--host", "npipe:////./pipe/dockerDesktopLinuxEngine"]
     image = (
-        "sha256:3cf4351ead31eae669cbb78b3cd02b4ac69c9d8e188050ff77bbbd2c57c54699" if reviews
+        "sha256:3cf4351ead31eae669cbb78b3cd02b4ac69c9d8e188050ff77bbbd2c57c54699" if reviews or review_backup
         else "sha256:bcb98ad5555f789b5ebdf6ea20f0f1b0169dc530267b5b200571fc08eeaabfb2"
     )
 else:
@@ -93,15 +96,19 @@ else:
     }
     if sys.argv[1:] == ["--staging"]:
         files["staging.py"] = here / "staging.py"
-    if reviews:
-        import json
-
-        from review_fixtures import compare_with_fsrs
-
-        files["rehearse.sh"] = here / "reviews.sh"
+    if reviews or review_backup:
         for name in ("reviews.py", "review_fixtures.py"):
             files[name] = here / name
-        files["fsrs-due-times.json"] = json.dumps(compare_with_fsrs()).encode()
+        if reviews:
+            from review_fixtures import compare_with_fsrs
+
+            files["rehearse.sh"] = here / "reviews.sh"
+            files["fsrs-due-times.json"] = json.dumps(compare_with_fsrs()).encode()
+        else:
+            files["rehearse.sh"] = here / "review_backup.sh"
+            files["review_backup.py"] = here / "review_backup.py"
+            files["backup.py"] = here.parent / "staging/backup.py"
+            files["source-revision.txt"] = subprocess.check_output(["git", "rev-parse", "0bd98bd"], cwd=root)
     if ingestion_trial:
         files["smoke.py"] = here / "ingestion_trial.py"
     elif step3:
@@ -123,14 +130,35 @@ else:
         files[module.relative_to(root / "backend").as_posix()] = module
 files["supabase/config.toml"] = here.parent / "config.toml"
 
-with TemporaryDirectory() if step3 or reviews else nullcontext() as config:
+with TemporaryDirectory() if step3 or reviews or review_backup else nullcontext() as config:
     env = None
-    if step3 or reviews:
+    if step3 or reviews or review_backup:
         # Prevent Docker client settings from injecting inherited proxy credentials.
         docker.extend(["--config", config])
         env = {key: os.environ[key] for key in ("SystemRoot", "PATH", "TEMP", "TMP") if key in os.environ}
-    subprocess.run(
-        [*docker, "run", "--pull=never", "--rm", "-i", "--network=none", "--cap-drop=ALL", "--label=pp0.rehearsal=local",
-         "--security-opt=no-new-privileges", "--platform=linux/amd64", image],
-        input=archive(files), check=True, timeout=180, env=env,
-    )
+    command = [*docker, "run", "--pull=never", "--rm", "-i", "--network=none", "--cap-drop=ALL",
+               "--label=pp0.rehearsal=local", "--security-opt=no-new-privileges", "--platform=linux/amd64", image]
+    if review_backup:
+        sys.path.insert(0, str(here.parent / "staging"))
+        from backup import (
+            protect_windows,
+            read_encrypted_backup,
+            write_encrypted_backup,
+        )
+
+        output = Path(sys.argv[2]).resolve()
+        if not output.is_relative_to(root / ".proof") or output.exists():
+            raise ValueError("Choose a new output folder in the workspace's ignored .proof directory.")
+        snapshot = json.loads(subprocess.check_output(command, input=archive(files), timeout=180, env=env))
+        receipt = write_encrypted_backup(output, snapshot, [], protect_windows)
+        decrypted, _ = read_encrypted_backup(receipt, protect_windows)
+        files["review-backup.json"] = json.dumps(decrypted).encode()
+        started = monotonic()
+        result = json.loads(subprocess.check_output(command, input=archive(files), timeout=180, env=env))
+        result.update(encrypted_round_trip=True, recovery_point_utc=snapshot["recovery_point_utc"],
+                      restore_seconds=round(monotonic() - started, 3), network="none")
+        summary = json.dumps(result, indent=2)
+        (output / "result.json").write_text(summary + "\n", encoding="utf-8")
+        print(summary)
+    else:
+        subprocess.run(command, input=archive(files), check=True, timeout=180, env=env)
