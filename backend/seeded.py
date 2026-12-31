@@ -32,6 +32,7 @@ ROWS = {
     },
     "flashcards": {
         "id": 41,
+        "stable_card_id": 41,
         "version_id": DECK,
         "content_id": LESSON,
         "front": "Horizontal axis?",

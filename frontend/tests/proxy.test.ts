@@ -10,6 +10,10 @@ import { GET as getContentPreview } from "@/app/api/contents/[id]/preview/route"
 import { GET as getContentSummary } from "@/app/api/contents/[id]/summary/route";
 import { GET as getStudyOverview } from "@/app/api/study-overview/[id]/route";
 import { GET as getFlashcards } from "@/app/api/flashcards/[id]/route";
+import { GET as getReviewQueue } from "@/app/api/review-queue/route";
+import { GET as getReviewHistory } from "@/app/api/review-history/route";
+import { POST as rateFlashcard } from "@/app/api/flashcard-review-events/route";
+import { POST as addQuizReviewCard } from "@/app/api/quiz/review-card/route";
 import { POST as generateFlashcards } from "@/app/api/generate-flashcards/route";
 import { POST as generateQuiz } from "@/app/api/generate-quiz/route";
 import { POST as processPdf } from "@/app/api/process-pdf/route";
@@ -58,6 +62,10 @@ describe("Next.js API proxy", () => {
         ["GET", "/chat/history/doc", getHistory],
         ["DELETE", "/chat/history/doc", deleteHistory],
         ["GET", "/flashcards/doc", getFlashcards],
+        ["GET", "/review-queue?content_id=doc", getReviewQueue],
+        ["GET", "/review-history", getReviewHistory],
+        ["POST", "/flashcard-review-events", rateFlashcard],
+        ["POST", "/quiz/review-card", addQuizReviewCard],
         ["POST", "/generate-flashcards", generateFlashcards],
         ["POST", "/generate-quiz", generateQuiz],
         ["GET", "/quiz/doc", getQuiz],

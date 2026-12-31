@@ -6,6 +6,9 @@ import type {
     FlashcardSet,
     Quiz,
     QuizEvaluation,
+    ReviewQueue,
+    ReviewReceipt,
+    ReviewRequest,
     ChatMessage,
     StudyOverview,
 } from "@/types";
@@ -119,6 +122,28 @@ class ApiClient {
         const data = await response.json();
         checkSession();
         return data;
+    }
+
+    getReviewQueue(contentId?: string, signal?: AbortSignal) {
+        const query = contentId ? `?content_id=${encodeURIComponent(contentId)}` : "";
+        return this.request<ReviewQueue>(`/review-queue${query}`, { signal });
+    }
+
+    getReviewHistory() {
+        return this.request<unknown>("/review-history");
+    }
+
+    rateFlashcard(payload: ReviewRequest) {
+        return this.request<ReviewReceipt>("/flashcard-review-events", {
+            method: "POST", body: JSON.stringify(payload),
+        });
+    }
+
+    addQuizReviewCard(contentId: string, versionId: string, questionId: number) {
+        return this.request<{ status: "added" | "already_added" }>("/quiz/review-card", {
+            method: "POST",
+            body: JSON.stringify({ content_id: contentId, version_id: versionId, question_id: questionId }),
+        });
     }
 
     // ─── Content ───

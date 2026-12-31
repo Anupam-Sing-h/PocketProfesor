@@ -18,6 +18,7 @@ export interface Content extends ContentSummary {
 // ─── Flashcard ───
 export interface Flashcard {
     id: number;
+    stable_card_id: number;
     content_id: string;
     front: string;
     back: string;
@@ -29,6 +30,35 @@ export interface FlashcardSet {
     version_id: string;
     flashcards: Flashcard[];
     content_id: string;
+}
+
+export type ReviewRating = "again" | "hard" | "good" | "easy";
+
+export interface ReviewRequest {
+    content_id: string;
+    stable_card_id: number;
+    version_id: string;
+    request_id: string;
+    rating: ReviewRating;
+}
+
+export interface ReviewReceipt extends ReviewRequest {
+    reviewed_at: string;
+    due_at: string;
+    scheduler_version: string;
+}
+
+export interface QueuedFlashcard extends Flashcard {
+    version_id: string;
+    lesson_title: string;
+    due_at: string | null;
+}
+
+export interface ReviewQueue {
+    cards: QueuedFlashcard[];
+    due_count: number;
+    checked_at: string;
+    next_due_at: string | null;
 }
 
 // ─── Quiz ───

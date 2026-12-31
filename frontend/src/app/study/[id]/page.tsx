@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useId, useRef, useState, useSyncExternalStore } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { synthetic } from "@/lib/profile";
 import Image from "next/image";
 import Link from "next/link";
@@ -67,6 +67,11 @@ function ResumePdf({ contentId, onResumed }: { contentId: string; onResumed: () 
 function SourcePreview({ contentId, title }: { contentId: string; title: string }) {
     const [text, setText] = useState<string | null>(null);
     const [state, setState] = useState<"idle" | "loading" | "error">("idle");
+    const heading = useRef<HTMLHeadingElement>(null);
+
+    useEffect(() => {
+        if (window.location.hash === "#lesson-source") heading.current?.focus();
+    }, []);
 
     async function load() {
         setState("loading");
@@ -80,7 +85,7 @@ function SourcePreview({ contentId, title }: { contentId: string; title: string 
 
     return (
         <div className="min-w-0 flex-1">
-            <h3 className="font-semibold mb-2">{title}</h3>
+            <h3 id="lesson-source" ref={heading} tabIndex={-1} className="mb-2 scroll-mt-8 font-semibold">{title}</h3>
             {text === null ? (
                 <>
                     <Button variant="outline" onClick={load} disabled={state === "loading"}>
@@ -88,7 +93,7 @@ function SourcePreview({ contentId, title }: { contentId: string; title: string 
                     </Button>
                     {state === "error" && <p role="alert" className="mt-2 text-sm">Preview unavailable.</p>}
                 </>
-            ) : <p className="text-sm text-muted-foreground line-clamp-4 leading-relaxed whitespace-pre-wrap">
+            ) : <p className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
                 {text || "No preview text is available."}
             </p>}
         </div>
@@ -172,11 +177,13 @@ function Dashboard({ contentId }: { contentId: string }) {
 
                 <Card className="glass overflow-hidden bg-muted/10 border-muted">
                     <CardContent className="p-4 relative">
-                        {!synthetic && content.source_type === 'youtube' && content.thumbnail_url && (
+                        {content.source_type === 'youtube' && (
                             <div className="flex flex-col md:flex-row gap-6 items-start">
-                                <div className="w-full md:w-1/3 aspect-video rounded-lg overflow-hidden shrink-0 bg-muted">
-                                    <Image src={content.thumbnail_url} alt="Thumbnail" fill className="object-cover" unoptimized />
-                                </div>
+                                {!synthetic && content.thumbnail_url && (
+                                    <div className="relative w-full md:w-1/3 aspect-video rounded-lg overflow-hidden shrink-0 bg-muted">
+                                        <Image src={content.thumbnail_url} alt="Thumbnail" fill className="object-cover" unoptimized />
+                                    </div>
+                                )}
                                 <SourcePreview contentId={contentId} title="Transcript Preview" />
                             </div>
                         )}

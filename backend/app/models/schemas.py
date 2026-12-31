@@ -114,6 +114,7 @@ class GeneratedQuiz(BaseModel):
 
 class FlashcardResponse(BaseModel):
     id: int
+    stable_card_id: int
     front: str
     back: str
     difficulty: str

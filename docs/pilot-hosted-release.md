@@ -1,6 +1,6 @@
 # Hosted desktop pilot release
 
-**30 December 2026. The protected candidate is deployed. Keep the invitation on hold until the hosted chat replay passes and Anupam approves access separately.** The approved scope is one supervised desktop Chrome session with dummy data. Native iOS VoiceOver is a gate for a later mobile pilot. Anupam confirmed receipt of a Render staging failure email at the monitoring inbox. [Step 36 decision](step36-invitation-decision.md)
+**30 December 2026. Anupam confirmed the final checks and approved the start.** The approved scope is one supervised desktop Chrome session with dummy data on the protected candidate. Native iOS VoiceOver is a gate for a later mobile pilot. The table below records the earlier release checks. [Step 36 decision](step36-invitation-decision.md)
 
 ## Deployed candidate and verified checks
 
@@ -15,7 +15,7 @@
 
 The first hosted chat attempt hit the account's one-attempt limit. The separate dummy account then completed the embedding step, which exhausted the shared limit before a reply could complete. Anupam approved changing the per-account setting from one to two provider attempts per UTC day. The shared limit stays at two. Two offline checks reproduced the block under the old setting and confirmed that the new setting allows both chat attempts while still enforcing the shared limit.
 
-The temporary lessons and accounts were cleaned up. The checks added two work rows and three daily usage rows. The row-by-row readback matched every prior meter record, with no new PDF batch or spend reservations. The one-time Windows check **PocketProfesor Hosted Chat Verification** is scheduled for 31 December 2026 at 05:42 local time, 00:12 UTC. It requires the current Windows account to be signed in and both shared attempts to be available. Its result goes in `.proof/pilot-candidate/hosted-chat.json`. The check and the follow-up report are pending.
+The temporary lessons and accounts were cleaned up. The checks added two work rows and three daily usage rows. The row-by-row readback matched every prior meter record, with no new PDF batch or spend reservations. At the time of this release, the team scheduled a one-time Windows check for 31 December 2026. Step 36 records the later owner confirmation of the hosted chat check and the latest hosted configuration. [Owner confirmation](step36-invitation-decision.md#owner-confirmation-for-external-access)
 
 ## How to invite after approval
 
@@ -23,4 +23,4 @@ The temporary lessons and accounts were cleaned up. The checks added two work ro
 2. Open the candidate deployment in Vercel and choose **Share**. Find the tester's pending request, confirm the account matches the approved tester, then approve just that account. Keep **Only people with access** selected. The same dialog lets you remove the grant. [Candidate deployment](https://vercel.com/anupam-singhs-projects-94cb78b6/pocketprofessor-staging/FhVZjqHNrWpuSFV3KhQTzon8Q5ZF)
 3. Provide a dedicated synthetic PocketProfesor login through your usual private credential channel. Keep app registration closed. Give the tester only the supplied dummy PDFs. After the session, revoke the Vercel grant and retire that dummy app access. Keep the meter records.
 
-For the first 15–20 minute session, preload one dummy lesson and walk through sign-in, one study task, a citation and a retry. A fresh chat can use both shared provider attempts for the UTC day, so plan it as the only generated task for that session. Keep the remaining exercises available as saved reads.
+For the first 15–20 minute session, preload one dummy lesson and walk through sign-in, one study task, a citation and a retry. Keep saved exercises available if the session reaches a usage ceiling. [Session limits](step36-invitation-decision.md#owner-confirmation-for-external-access)

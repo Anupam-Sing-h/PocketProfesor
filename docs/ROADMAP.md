@@ -207,11 +207,11 @@ Use the source locations, immutable versions and usage measurements from Phase 3
 
 ## Slice 7. Phase 5. Simplify the application and qualify a pilot
 
-**Phase 5 closed on 29 December 2026. GO for protected synthetic staging. NO-GO for the invitation pilot.** The [Step 32 decision](step32-phase5-closeout.md) records the qualified candidate, operating limits and remaining release gates. Phase 6 stays on hold pending separate pilot approval.
+**Phase 5 closed on 29 December 2026. GO for protected synthetic staging. NO-GO for the invitation pilot at closeout.** The [Step 32 decision](step32-phase5-closeout.md) records the qualified candidate, operating limits and release gates at that point.
 
-The follow-up qualification records the [timed restore](step33-timed-restore.md), [synthetic-only setup on Vercel Hobby](step34-synthetic-pilot-setup.md) and [study, accessibility and failure-path results](step35-synthetic-qualification.md). The [one-person external pilot decision](one-person-pilot-decision.md) records the narrowed scope and the checks still required before granting access. Create a separate Phase 6 task branch after pilot approval.
+The follow-up qualification records the [timed restore](step33-timed-restore.md), [synthetic-only setup on Vercel Hobby](step34-synthetic-pilot-setup.md) and [study, accessibility and failure-path results](step35-synthetic-qualification.md). The [one-person external pilot decision](one-person-pilot-decision.md) records the approved scope.
 
-The [Step 36 invitation decision](step36-invitation-decision.md) keeps external access on hold after reviewing the one-person pilot evidence.
+The owner confirmed the four checks and approved the supervised session on 30 December 2026. [Step 36 invitation decision](step36-invitation-decision.md)
 
 Keep the session, job and source contracts established in Phases 2–4.
 
@@ -244,7 +244,7 @@ Keep the session, job and source contracts established in Phases 2–4.
 
 ## Slice 8. Phase 6. Test a daily review loop
 
-Spaced repetition is a proposed direction. Begin only after pilot approval.
+Finish Phase 6 development and verification in PR #4 before merging. Use `simple-interval-v1` and keep the hosted release and seven-day pilot on hold. [Phase 6 status and pilot runbook](phase6-closeout.md) [Scheduler decision](phase6-review-scheduler.md)
 
 - Depends on: slice 7
 - Files: proposed review migrations, backend review service and endpoints, home and flashcard pages, test fixtures and product measurement notes.
@@ -256,20 +256,23 @@ Spaced repetition is a proposed direction. Begin only after pilot approval.
 1. Store review events by learner, card, timestamp and unique request ID. Distinguish new, due, suspended and retired cards. Define how changed cards relate to earlier versions. Do not convert legacy view counts into successful recalls.
 2. Compare a simple review schedule with FSRS using fixed timestamps and documented ratings. Select one scheduler, record its version and compute due dates on the server. Define timezone and overdue behavior.
 3. Build a due-today queue with Again, Hard, Good and Easy actions, keyboard equivalents, source links and clear empty states. Let learners review suggested cards from missed questions before adding them.
-4. Keep review history when a set is regenerated. Deduplicate concurrent submissions. Define how a learner exports or deletes study history and how event retention works.
-5. Define the pilot cohort and observation window before collecting data. Measure first review, day-one and day-seven return, due reviews completed, later recall and cost per returning learner. Keep analytics free of raw documents and messages.
+4. Keep review history when a set is regenerated. Deduplicate concurrent submissions. Let learners download rating history and scheduling state from Daily review. Remove a lesson's review history and schedule when the learner deletes the lesson in Library. [Review data lifecycle](phase6-review-scheduler.md#review-data-lifecycle)
+5. Rehearse the pilot report with dummy data. Use the approved cohort and observation dates to measure first review, day-one and day-seven return, due reviews completed, later recall and cost per returning learner. Keep the report free of raw documents and messages. [Measurement definitions](phase6-closeout.md#measurement-and-data)
 
 ### Acceptance criteria
 
-- [ ] Fixed-clock tests verify due dates for all ratings, repeated submissions, day boundaries and overdue cards. A retry changes the schedule exactly once. A second account cannot see the queue.
-- [ ] Opening or flipping a card produces no recall event. An explicit rating persists after reload and on a second device. Regeneration keeps historical reviews and excludes retired cards from the queue.
-- [ ] A missed quiz question can produce a source-linked suggestion without silently adding a duplicate. Export and deletion checks account for reviews, scheduling state and retained events.
+- [x] Fixed-clock tests verify due dates for all ratings, repeated submissions, day boundaries and overdue cards. A retry changes the schedule exactly once. A second account cannot see the first account's queue.
+- [x] In the offline browser test, opening and flipping a card produces no recall event. An explicit rating persists after reload and a separate sign-in. Regeneration keeps historical reviews and excludes retired cards from the queue.
+- [x] A missed quiz question can produce a source-linked suggestion without silently adding a duplicate. Export and deletion checks account for reviews, scheduling state and retained events.
+- [x] A synthetic report verifies the denominators and rejects early reporting, conflicting retries and missing due snapshots. Pausing and resuming review writes preserves ordinary study, saved events and schedules.
+- [ ] Before inviting the pilot cohort, check persistence and data isolation on two devices against the separately approved protected Phase 6 build.
 - [ ] A pilot report includes cohort size, observation period, denominators and cost. Wait for the day-seven window before reporting returns. Record whether to continue, revise or stop. Do not equate return rate with improved recall.
 
 ### Verification and rollback
 
 - Proof: L3. Seed two learners and a fixed clock, rate cards, advance time, replay a request, regenerate the deck and compare the queue and event log across sessions. Verify pilot aggregates against synthetic events first.
-- Rollback: disable scheduling and new event collection while keeping ordinary study access. Preserve review events so due dates can be recomputed.
+- Local verification: the [scheduler rehearsal](../supabase/rehearsal/run.py) exercises due dates, retries, account isolation, exports and deletion. The [browser rehearsal](../scripts/study_flow/reviews.py) opens Due today from Home, checks progress after reload and a fresh sign-in, downloads the history of two dummy accounts, and deletes a dummy lesson in Library.
+- Rollback: block review mutations, keep ordinary study and saved history available, and restore the last compatible app build if needed. [Pause and recovery procedure](phase6-closeout.md#pause-and-recovery)
 
 ## Slice 9. Phase 7. Choose one expansion
 

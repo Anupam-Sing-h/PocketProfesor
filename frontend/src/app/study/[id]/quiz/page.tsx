@@ -11,6 +11,7 @@ import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PageLoading } from "@/components/ui/page-loading";
+import { QuizReviewSuggestion } from "@/components/flashcard/quiz-review-suggestion";
 import { useGeneration } from "@/hooks/use-generation";
 import { ApiError, api } from "@/lib/api";
 import type { Quiz, QuizEvaluation } from "@/types";
@@ -274,6 +275,8 @@ function QuizSession({ contentId }: { contentId: string }) {
                                         <p>Your choice: {item.selected_answer}</p>
                                         <p>Correct answer: {item.correct_answer}</p>
                                         <p>{item.explanation}</p>
+                                        {!item.correct && <QuizReviewSuggestion contentId={contentId}
+                                            versionId={quiz.version_id} questionId={item.question_id} />}
                                     </div>
                                 ))}
                             </details>

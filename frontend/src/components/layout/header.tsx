@@ -15,6 +15,7 @@ const pageTitles: Record<string, string> = {
 function getPageTitle(pathname: string): string {
     // Exact match
     if (pageTitles[pathname]) return pageTitles[pathname];
+    if (pathname === "/review" || pathname.startsWith("/review/")) return "Daily review";
 
     // Dynamic study routes
     if (pathname.match(/^\/study\/[^/]+\/flashcards$/)) return "Flashcards";

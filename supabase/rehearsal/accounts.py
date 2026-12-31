@@ -32,6 +32,8 @@ class Gateway(RestProxy):
     routes = {
         "GET": RestProxy.routes["GET"] | {"/chunks", "/ingestion_jobs", "/flashcard_reviews"},
         "POST": RestProxy.routes["POST"] | {"/rpc/app_ready", "/rpc/start_pdf_ingestion", "/rpc/publish_pdf_ingestion",
+                                           "/rpc/flashcard_review_queue", "/rpc/record_flashcard_review",
+                                           "/rpc/add_quiz_review_card", "/rpc/export_flashcard_review_history",
                                            "/contents", "/chunks"},
         "DELETE": {"/chat_history", "/contents"},
         "PATCH": {"/contents"},

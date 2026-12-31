@@ -163,7 +163,8 @@ def test_generated_flashcards_return_stored_ids(client, monkeypatch):
     lesson = "Plants use light energy to make sugars."
     front, back = "What powers photosynthesis?", "Light energy."
     generate = AsyncMock(return_value={"flashcards": [{"front": front, "back": back, "difficulty": "medium"}]})
-    stored_card = {"id": 41, "front": front, "back": back, "difficulty": "medium", "order_index": 0}
+    stored_card = {"id": 41, "stable_card_id": 19, "front": front, "back": back, "difficulty": "medium",
+                   "order_index": 0}
     contents = FakeSupabase({"contents": [{"id": "requested", "raw_text": lesson, "status": "ready"}]})
     cards = Mock()
     version = str(uuid4())
