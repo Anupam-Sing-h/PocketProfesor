@@ -26,6 +26,11 @@ ACTIVE = "/active_flashcard_reviews"
 SUBMIT = "/flashcard-review-events"
 QUEUE = "/review-queue"
 HISTORY = "/review-history"
+REVIEW_MUTATIONS = """FUNCTION
+    public.record_flashcard_review(uuid, bigint, uuid, uuid, text),
+    study_private.record_flashcard_review(uuid, bigint, uuid, uuid, text),
+    public.add_quiz_review_card(uuid, uuid, bigint),
+    study_private.add_quiz_review_card(uuid, uuid, bigint)"""
 
 
 def seed():
@@ -120,6 +125,16 @@ def verify(client, rest, db, a, b):
     assert datetime.fromisoformat(limited["next_due_at"]) == due_at
     assert all(item["stable_card_id"] not in (card, replaced) for item in client.get(QUEUE, headers=b).json()["cards"])
     print("Concurrent requests returned one receipt. PostgreSQL saved one event and one two-day schedule.")
+
+    db.execute("UPDATE contents SET status = 'processing' WHERE owner_id = %s AND id = %s", (LESSON, LESSON))
+    assert client.get(QUEUE, headers=a).raise_for_status().json()["due_count"] == 0
+    assert client.post(SUBMIT, headers=a, json={**payload, "request_id": str(uuid4())}).status_code == 404
+    assert rest.get(EVENTS, headers=a).raise_for_status().json() == [event]
+    db.execute("UPDATE contents SET status = 'ready' WHERE owner_id = %s AND id = %s", (LESSON, LESSON))
+    restored = client.get(QUEUE, headers=a).raise_for_status().json()
+    assert restored["due_count"] == 1 and restored["cards"][0]["stable_card_id"] == replaced
+    assert datetime.fromisoformat(restored["next_due_at"]) == due_at
+    print("A lesson suspended while processing kept its history and returned to the queue with the same schedule.")
 
     for table in (EVENTS, STATE, ACTIVE):
         assert rest.get(table, headers=b, params={"owner_id": f"eq.{LESSON}"}).raise_for_status().json() == []
@@ -245,6 +260,39 @@ def verify_history(client, rest, db, a, b):
     print("Both accounts exported their own schedules and receipts, including retired cards. Lesson deletion purged only its owner's rows.")
 
 
+def verify_pause_and_resume(client, rest, db, auth):
+    before = client.get(HISTORY, headers=auth).raise_for_status().json()
+    event, = before["review_events"]
+    payload = {key: event[key] for key in ("content_id", "stable_card_id", "version_id", "request_id", "rating")}
+    payload["stable_card_id"] = int(payload["stable_card_id"])
+    old_receipt = client.post(SUBMIT, headers=auth, json=payload).raise_for_status().json()
+    new_request = {**payload, "request_id": str(uuid4()), "rating": "again"}
+
+    db.execute(f"REVOKE EXECUTE ON {REVIEW_MUTATIONS} FROM authenticated")
+    try:
+        denied = rest.post("/rpc/record_flashcard_review", headers=auth,
+                           json={f"p_{key}": value for key, value in new_request.items()})
+        assert denied.status_code == 403 and denied.json()["code"] == "42501"
+        denied = rest.post("/rpc/add_quiz_review_card", headers=auth, json={
+            "p_content_id": event["content_id"], "p_version_id": event["version_id"], "p_question_id": 1,
+        })
+        assert denied.status_code == 403 and denied.json()["code"] == "42501"
+        assert client.get(f"/flashcards/{event['content_id']}", headers=auth).is_success
+        assert client.post(f"/study-progress/{event['content_id']}/flashcard-reviewed", headers=auth).is_success
+        paused = client.get(HISTORY, headers=auth).raise_for_status().json()
+        assert (paused["review_events"], paused["schedules"]) == (before["review_events"], before["schedules"])
+    finally:
+        db.execute(f"GRANT EXECUTE ON {REVIEW_MUTATIONS} TO authenticated")
+
+    assert client.post(SUBMIT, headers=auth, json=payload).raise_for_status().json() == old_receipt
+    receipt = client.post(SUBMIT, headers=auth, json=new_request).raise_for_status().json()
+    resumed = client.get(HISTORY, headers=auth).raise_for_status().json()
+    assert len(resumed["review_events"]) == 2
+    schedule, = resumed["schedules"]
+    assert datetime.fromisoformat(schedule["due_at"]) == datetime.fromisoformat(receipt["due_at"])
+    print("Pausing denied review writes while preserving ordinary study and export. Resuming replayed the old receipt and saved one new event.")
+
+
 def run():
     from accounts import Gateway, headers
 
@@ -262,6 +310,7 @@ def run():
                 verify(client, rest, db, headers(LESSON), headers(CONTROL))
                 verify_quiz_suggestion(client, db, headers(LESSON), headers(CONTROL))
                 verify_history(client, rest, db, headers(LESSON), headers(CONTROL))
+                verify_pause_and_resume(client, rest, db, headers(CONTROL))
         finally:
             proxy.shutdown()
             thread.join()
