@@ -11,6 +11,7 @@
  * because the ANDROID client endpoint isn't blocked like the WEB one.
  */
 
+import { synthetic } from "./profile";
 import { decode as htmlDecode } from 'he';
 
 export interface TranscriptSegment {
@@ -43,11 +44,14 @@ const INNERTUBE_CONTEXT = {
  */
 export async function fetchTranscript(
     videoId: string,
-    preferredLang: string = 'en'
+    preferredLang: string,
+    signal: AbortSignal,
 ): Promise<TranscriptResult> {
+    if (synthetic) throw new Error("External videos are disabled in staging.");
     // Step 1: Fetch YouTube watch page to get INNERTUBE_API_KEY and cookies
     const watchUrl = `https://www.youtube.com/watch?v=${videoId}`;
     const pageResponse = await fetch(watchUrl, {
+        signal,
         headers: {
             'User-Agent': USER_AGENT,
             'Accept-Language': 'en-US,en;q=0.9',
@@ -95,6 +99,7 @@ export async function fetchTranscript(
     const playerResponse = await fetch(
         `https://www.youtube.com/youtubei/v1/player?key=${apiKey}`,
         {
+            signal,
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -136,10 +141,6 @@ export async function fetchTranscript(
         throw new Error('No captions/subtitles available for this video.');
     }
 
-    // Find best caption track (same priority as Python lib)
-    const getName = (t: { name?: { runs?: { text: string }[]; simpleText?: string } }) =>
-        t.name?.runs?.[0]?.text || t.name?.simpleText || '';
-
     // Priority: manual in lang → auto in lang → any auto → first
     const track =
         captionTracks.find(
@@ -168,6 +169,7 @@ export async function fetchTranscript(
 
     // Step 4: Fetch the caption XML
     const captionResponse = await fetch(captionUrl, {
+        signal,
         headers: {
             'User-Agent': USER_AGENT,
             Cookie: cookieStr,

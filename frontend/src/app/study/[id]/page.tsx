@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { type FormEvent, useId, useRef, useState, useSyncExternalStore } from "react";
+import { synthetic } from "@/lib/profile";
 import Image from "next/image";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { BookOpen, BrainCircuit, MessageSquare, Youtube, FileText, ChevronRight, Play, AlertCircle } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,159 +11,128 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { PageLoading } from "@/components/ui/page-loading";
-import { ProgressRing } from "@/components/ui/progress-ring";
-import { toast } from "sonner";
+import { useGeneration } from "@/hooks/use-generation";
 import { api } from "@/lib/api";
 import { useContentStatus } from "@/hooks/use-content-status";
-import type { Content } from "@/types";
+import { subscribeToSession } from "@/lib/session";
+import { materialTitles } from "@/lib/study-material";
 
 export default function StudyDashboardPage() {
-    const params = useParams();
+    const contentId = useParams<{id: string}>().id;
+    return <Dashboard key={contentId} contentId={contentId} />;
+}
+
+function ResumePdf({ contentId, onResumed }: { contentId: string; onResumed: () => void }) {
+    const canResume = useSyncExternalStore(subscribeToSession, () => api.canResumePdf(contentId), () => false);
+    const fileInput = useId();
+    const [file, setFile] = useState<File | null>(null);
+    const [pending, setPending] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const sending = useRef(false);
+
+    async function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        if (!file || sending.current) return;
+        const form = event.currentTarget;
+        sending.current = true;
+        setPending(true);
+        setError(null);
+        try {
+            await api.resumePdf(contentId, file);
+            form.reset();
+            setFile(null);
+            onResumed();
+        } catch (failure) {
+            setError(failure instanceof Error ? failure.message : "PDF upload could not be resumed.");
+        } finally {
+            sending.current = false;
+            setPending(false);
+        }
+    }
+
+    if (!canResume) return null;
+    return (
+        <form className="flex flex-col items-start gap-3" onSubmit={submit}>
+            <label htmlFor={fileInput}>Original PDF</label>
+            <input id={fileInput} type="file" accept=".pdf,application/pdf" disabled={pending}
+                onChange={event => setFile(event.target.files?.[0] ?? null)} />
+            <Button type="submit" disabled={!file || pending}>
+                {pending ? "Resuming upload…" : "Resume PDF upload"}
+            </Button>
+            {error && <p role="alert">{error}</p>}
+        </form>
+    );
+}
+
+function SourcePreview({ contentId, title }: { contentId: string; title: string }) {
+    const [text, setText] = useState<string | null>(null);
+    const [state, setState] = useState<"idle" | "loading" | "error">("idle");
+
+    async function load() {
+        setState("loading");
+        try {
+            setText((await api.getContentPreview(contentId)).text);
+            setState("idle");
+        } catch {
+            setState("error");
+        }
+    }
+
+    return (
+        <div className="min-w-0 flex-1">
+            <h3 className="font-semibold mb-2">{title}</h3>
+            {text === null ? (
+                <>
+                    <Button variant="outline" onClick={load} disabled={state === "loading"}>
+                        {state === "loading" ? "Loading preview…" : state === "error" ? "Retry preview" : "Show preview"}
+                    </Button>
+                    {state === "error" && <p role="alert" className="mt-2 text-sm">Preview unavailable.</p>}
+                </>
+            ) : <p className="text-sm text-muted-foreground line-clamp-4 leading-relaxed whitespace-pre-wrap">
+                {text || "No preview text is available."}
+            </p>}
+        </div>
+    );
+}
+
+function Dashboard({ contentId }: { contentId: string }) {
     const router = useRouter();
-    const contentId = params.id as string;
+    const { status, overview, refresh } = useContentStatus(contentId);
+    const { pending: isGeneratingCards, run: handleGenerateFlashcards } = useGeneration(
+        id => api.generateFlashcards(contentId, id),
+        () => router.push(`/study/${contentId}/flashcards`)
+    );
+    const { pending: isGeneratingQuiz, run: handleGenerateQuiz } = useGeneration(
+        id => api.generateQuiz(contentId, id),
+        () => router.push(`/study/${contentId}/quiz`)
+    );
 
-    const { status, content } = useContentStatus(contentId);
+    if (status === "missing") return (
+        <div className="space-y-4">
+            <p role="alert">Document not found.</p>
+            <Button onClick={() => router.push("/library")}>Return to Library</Button>
+        </div>
+    );
+    if (status === "unavailable") return <p role="status">Status temporarily unavailable. Retrying...</p>;
+    const resume = overview?.content.source_type === "pdf" && <ResumePdf contentId={contentId} onResumed={refresh} />;
+    if (status === "paused") return (
+        <div className="space-y-4">
+            <p role="status">Status checks paused. <Button onClick={refresh}>Check again</Button></p>
+            {resume}
+        </div>
+    );
+    if (!overview) return <PageLoading count={3} />;
+    const { content, flashcard_count: flashcardCount, quiz_count: quizCount, chat_count: chatCount, progress } = overview;
+    const hasFlashcards = flashcardCount > 0;
+    const hasQuiz = quizCount > 0;
+    if (status === "processing") return (
+        <div className="space-y-4">
+            <p role="status">{content.title} is currently being processed.</p>
+            {resume}
+        </div>
+    );
 
-    const [isLoading, setIsLoading] = useState(true);
-
-    const [hasFlashcards, setHasFlashcards] = useState(false);
-    const [flashcardCount, setFlashcardCount] = useState(0);
-    const [hasQuiz, setHasQuiz] = useState(false);
-    const [quizCount, setQuizCount] = useState(0);
-    const [chatCount, setChatCount] = useState(0);
-
-    const [isGeneratingCards, setIsGeneratingCards] = useState(false);
-    const [isGeneratingQuiz, setIsGeneratingQuiz] = useState(false);
-    const [studyProgress, setStudyProgress] = useState<{ flashcards_reviewed: number; quiz_score: number; quiz_attempts: number } | null>(null);
-
-    useEffect(() => {
-        if (contentId && content) {
-            fetchDashboardData();
-        }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [contentId, content]);
-
-    const fetchDashboardData = async () => {
-        try {
-
-            // Fetch flashcards to see if they exist
-            try {
-                const fcData = await api.getFlashcards(contentId);
-                if (fcData && fcData.flashcards && fcData.flashcards.length > 0) {
-                    setHasFlashcards(true);
-                    setFlashcardCount(fcData.flashcards.length);
-                }
-            } catch {
-                setHasFlashcards(false);
-            }
-
-            // Fetch quiz to see if it exists
-            try {
-                const quizData = await api.getQuiz(contentId);
-                if (quizData && quizData.questions && quizData.questions.length > 0) {
-                    setHasQuiz(true);
-                    setQuizCount(quizData.questions.length);
-                }
-            } catch {
-                setHasQuiz(false);
-            }
-
-            // Fetch chat history
-            try {
-                const chatData = await api.getChatHistory(contentId);
-                if (chatData && chatData.messages) {
-                    setChatCount(chatData.messages.filter(m => m.role === 'user').length);
-                }
-            } catch {
-                setChatCount(0);
-            }
-
-            // Fetch study progress
-            try {
-                const progressData = await api.getStudyProgress(contentId);
-                setStudyProgress(progressData);
-            } catch {
-                setStudyProgress(null);
-            }
-
-        } catch (error) {
-            toast.error("Failed to load content", { description: error instanceof Error ? error.message : "Unknown error" });
-            router.push('/library');
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
-    const handleGenerateFlashcards = async (e: React.MouseEvent) => {
-        e.stopPropagation();
-        setIsGeneratingCards(true);
-        toast.message("Generating flashcards...", { description: "This might take a minute." });
-        try {
-            const data = await api.generateFlashcards(contentId);
-            setHasFlashcards(true);
-            setFlashcardCount(data.flashcards.length);
-            toast.success("Flashcards generated successfully!");
-            router.push(`/study/${contentId}/flashcards`);
-        } catch (error) {
-            toast.error("Generation failed", { description: error instanceof Error ? error.message : "Unknown error" });
-        } finally {
-            setIsGeneratingCards(false);
-        }
-    };
-
-    const handleGenerateQuiz = async (e: React.MouseEvent) => {
-        e.stopPropagation();
-        setIsGeneratingQuiz(true);
-        toast.message("Generating quiz...", { description: "Creating multiple choice questions." });
-        try {
-            const data = await api.generateQuiz(contentId);
-            setHasQuiz(true);
-            setQuizCount(data.questions.length);
-            toast.success("Quiz generated successfully!");
-            router.push(`/study/${contentId}/quiz`);
-        } catch (error) {
-            toast.error("Generation failed", { description: error instanceof Error ? error.message : "Unknown error" });
-        } finally {
-            setIsGeneratingQuiz(false);
-        }
-    };
-
-    const [optimisticData] = useState<{ title: string, status: string, type: string } | null>(() => {
-        if (typeof window !== 'undefined') {
-            const data = sessionStorage.getItem(`content_init_${contentId}`);
-            if (data) return JSON.parse(data);
-        }
-        return null;
-    });
-
-    const displayContent = content || (optimisticData ? {
-        id: contentId,
-        title: optimisticData.title,
-        status: optimisticData.status,
-        source_type: optimisticData.type,
-        source_url: "",
-        raw_text: "",
-        created_at: new Date().toISOString()
-    } as Content : null);
-
-    const displayStatus = status === 'error' ? 'error' : (content ? status : (optimisticData?.status || status));
-
-    // Clear session storage if content is actually loaded and ready
-    useEffect(() => {
-        if (content && content.status !== 'processing') {
-            sessionStorage.removeItem(`content_init_${contentId}`);
-        }
-    }, [content, contentId]);
-
-    if (isLoading && status !== 'processing' && !displayContent) {
-        return <PageLoading count={3} />;
-    }
-
-    if (!displayContent) {
-        return <PageLoading count={3} />;
-    }
-
-    if (displayStatus === 'error') {
+    if (status === 'error') {
         return (
             <div className="mx-auto max-w-2xl mt-12">
                 <Card className="glass flex flex-col items-center justify-center p-12 text-center border-red-500/20">
@@ -169,18 +140,13 @@ export default function StudyDashboardPage() {
                         <AlertCircle className="h-8 w-8 text-red-500" />
                     </div>
                     <h2 className="text-2xl font-bold mb-2">Content Processing Failed</h2>
-                    <h2 className="font-bold mb-2">Likely Gemini Free Tier Limit Exceeded(PDF will still be processed).</h2>
-                    <br />
-                    <h3 className="font-bold mb-2">Or you an just clone the project and use your own Free Gemini API Key.</h3>
-                    <p className="text-muted-foreground mb-6">
-                        We encountered an error while analyzing this content. Please try deleting
-                        this item from your library and uploading it again.
-                    </p>
+                    <p className="text-muted-foreground mb-6">The server reported a processing error for this item.</p>
                     <div className="flex gap-4">
                         <Button variant="outline" onClick={() => router.push('/library')}>
                             Return to Library
                         </Button>
                     </div>
+                    {resume && <div className="mt-6">{resume}</div>}
                 </Card>
             </div>
         );
@@ -191,46 +157,36 @@ export default function StudyDashboardPage() {
             {/* Context Header */}
             <div className="space-y-4">
                 <div className="flex items-center gap-3 mb-2">
-                    <Badge variant="outline" className={`font-medium capitalize ${displayContent.source_type === 'youtube' ? 'text-red-500 border-red-500/30 bg-red-500/5' : 'text-blue-500 border-blue-500/30 bg-blue-500/5'}`}>
-                        {displayContent.source_type === 'youtube' ? <Youtube className="w-3 h-3 mr-1 inline" /> : <FileText className="w-3 h-3 mr-1 inline" />}
-                        {displayContent.source_type}
+                    <Badge variant="outline" className={`font-medium capitalize ${content.source_type === 'youtube' ? 'text-red-700 dark:text-red-300 border-red-500/30 bg-red-500/5' : 'text-blue-700 dark:text-blue-300 border-blue-500/30 bg-blue-500/5'}`}>
+                        {content.source_type === 'youtube' ? <Youtube className="w-3 h-3 mr-1 inline" /> : <FileText className="w-3 h-3 mr-1 inline" />}
+                        {content.source_type}
                     </Badge>
-                    <Badge variant="outline" className={`font-medium capitalize ${displayStatus === 'ready' ? 'text-green-500 border-green-500/30 bg-green-500/5' : displayStatus === 'processing' ? 'text-yellow-500 border-yellow-500/30 bg-yellow-500/5' : 'text-red-500 border-red-500/30 bg-red-500/5'}`}>
-                        {displayStatus}
+                    <Badge variant="outline" className="font-medium capitalize text-green-800 dark:text-green-300 border-green-500/30 bg-green-500/5">
+                        {status}
                     </Badge>
-                    <span className="text-sm text-muted-foreground">{new Date(displayContent.created_at).toLocaleDateString()}</span>
+                    <span className="text-sm text-muted-foreground">{new Date(content.created_at).toLocaleDateString()}</span>
                 </div>
 
-                <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-foreground">{displayContent.title}</h1>
+                <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-foreground">{content.title}</h1>
 
 
                 <Card className="glass overflow-hidden bg-muted/10 border-muted">
                     <CardContent className="p-4 relative">
-                        {displayContent.source_type === 'youtube' && displayContent.thumbnail_url && (
+                        {!synthetic && content.source_type === 'youtube' && content.thumbnail_url && (
                             <div className="flex flex-col md:flex-row gap-6 items-start">
                                 <div className="w-full md:w-1/3 aspect-video rounded-lg overflow-hidden shrink-0 bg-muted">
-                                    <Image src={displayContent.thumbnail_url} alt="Thumbnail" fill className="object-cover" unoptimized />
+                                    <Image src={content.thumbnail_url} alt="Thumbnail" fill className="object-cover" unoptimized />
                                 </div>
-                                <div className="flex-1">
-                                    <h3 className="font-semibold mb-2">Transcript Preview</h3>
-                                    <p className="text-sm text-muted-foreground line-clamp-4 leading-relaxed whitespace-pre-wrap">
-                                        {displayContent.raw_text ? displayContent.raw_text.substring(0, 400) : "Processing transcript..."}
-                                    </p>
-                                </div>
+                                <SourcePreview contentId={contentId} title="Transcript Preview" />
                             </div>
                         )}
-                        {displayContent.source_type === 'pdf' && (
+                        {content.source_type === 'pdf' && (
                             <div className="flex flex-col md:flex-row gap-6 items-start">
                                 <div className="w-full md:w-1/4 h-32 rounded-lg bg-muted flex flex-col gap-2 items-center justify-center border border-dashed shrink-0">
                                     <FileText className="h-8 w-8 text-muted-foreground/50" />
-                                    {displayContent.page_count && <span className="text-xs text-muted-foreground">{displayContent.page_count} Pages</span>}
+                                    {content.page_count && <span className="text-xs text-muted-foreground">{content.page_count} Pages</span>}
                                 </div>
-                                <div className="flex-1">
-                                    <h3 className="font-semibold mb-2">Document Preview</h3>
-                                    <p className="text-sm text-muted-foreground line-clamp-4 leading-relaxed whitespace-pre-wrap">
-                                        {displayContent.raw_text ? displayContent.raw_text.substring(0, 400) : "Extracting text..."}
-                                    </p>
-                                </div>
+                                <SourcePreview contentId={contentId} title="Document Preview" />
                             </div>
                         )}
                     </CardContent>
@@ -239,51 +195,22 @@ export default function StudyDashboardPage() {
 
             <Separator className="opacity-50" />
 
-            {/* Progress Overview Section */}
             <section className="space-y-4">
                 <h2 className="text-xl font-bold tracking-tight">Study Progress</h2>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                    <Card className="glass flex flex-row items-center p-6 gap-6 transition-all hover:shadow-md">
-                        <ProgressRing
-                            value={hasFlashcards && flashcardCount > 0 && studyProgress ? Math.min((studyProgress.flashcards_reviewed / flashcardCount) * 100, 100) : 0}
-                            size={80}
-                            strokeWidth={6}
-                            label={studyProgress && hasFlashcards ? `${Math.min(studyProgress.flashcards_reviewed, flashcardCount)}/${flashcardCount}` : "0"}
-                            sublabel="cards"
-                            indicatorColor="text-blue-500"
-                        />
-                        <div>
-                            <h3 className="font-semibold text-lg">Flashcards</h3>
-                            <p className="text-sm text-muted-foreground">{hasFlashcards ? 'Cards Reviewed' : 'Not generated'}</p>
-                        </div>
+                    <Card className="glass p-6">
+                        <h3>Flashcards</h3>
+                        <p>{flashcardCount} cards in deck</p>
                     </Card>
-                    <Card className="glass flex flex-row items-center p-6 gap-6 transition-all hover:shadow-md">
-                        <ProgressRing
-                            value={hasQuiz && studyProgress ? studyProgress.quiz_score : 0}
-                            size={80}
-                            strokeWidth={6}
-                            label={studyProgress && hasQuiz ? `${studyProgress.quiz_score}%` : "0%"}
-                            sublabel="best score"
-                            indicatorColor="text-green-500"
-                        />
-                        <div>
-                            <h3 className="font-semibold text-lg">Quiz</h3>
-                            <p className="text-sm text-muted-foreground">{studyProgress?.quiz_attempts ? `${studyProgress.quiz_attempts} attempt${studyProgress.quiz_attempts !== 1 ? 's' : ''}` : (hasQuiz ? 'Ready to test' : 'Not generated')}</p>
-                        </div>
+                    <Card className="glass p-6">
+                        <h3>Quiz</h3>
+                        <p>{progress.quiz_attempts
+                            ? `Best score ${progress.quiz_score}% across ${progress.quiz_attempts} attempt${progress.quiz_attempts === 1 ? "" : "s"}`
+                            : "No saved attempts"}</p>
                     </Card>
-                    <Card className="glass flex flex-row items-center p-6 gap-6 transition-all hover:shadow-md">
-                        <ProgressRing
-                            value={chatCount > 0 ? Math.min(chatCount * 10, 100) : 0}
-                            size={80}
-                            strokeWidth={6}
-                            label={chatCount.toString()}
-                            sublabel="messages"
-                            indicatorColor="text-purple-500"
-                        />
-                        <div>
-                            <h3 className="font-semibold text-lg">Chat AI</h3>
-                            <p className="text-sm text-muted-foreground">Questions asked</p>
-                        </div>
+                    <Card className="glass p-6">
+                        <h3>Chat AI</h3>
+                        <p>{chatCount} saved questions</p>
                     </Card>
                 </div>
             </section>
@@ -293,13 +220,12 @@ export default function StudyDashboardPage() {
             {/* Action Cards */}
             <section className="space-y-4 pt-2">
                 <h2 className="text-xl font-bold tracking-tight">Activities</h2>
-                {status === 'processing' && (
-                    <div className="bg-yellow-500/10 border border-yellow-500/20 text-yellow-600 dark:text-yellow-400 p-4 rounded-xl flex items-center gap-3">
-                        <AlertCircle className="h-5 w-5 shrink-0" />
-                        <p className="text-sm font-medium">Content is currently being processed. Activities will be available once processing is complete.</p>
-                    </div>
-                )}
-                <div className={`grid gap-6 md:grid-cols-3 ${status === 'processing' ? 'opacity-50 pointer-events-none' : ''}`}>
+                <div className="flex flex-wrap gap-2">
+                    {Object.entries(materialTitles).map(([kind, label]) => <Button asChild key={kind} variant="outline" className="min-h-11">
+                        <Link href={`/study/${contentId}/materials/${kind}`}>{label}</Link>
+                    </Button>)}
+                </div>
+                <div className="grid gap-6 md:grid-cols-3">
                     <Card
                         className="glass group cursor-pointer transition-all duration-300 hover:glow-border hover:shadow-lg hover:-translate-y-1 overflow-hidden"
                         onClick={() => hasFlashcards ? router.push(`/study/${contentId}/flashcards`) : null}
@@ -311,7 +237,7 @@ export default function StudyDashboardPage() {
                             </div>
                             <CardTitle className="flex items-center justify-between">
                                 Flashcards
-                                {hasFlashcards && <Badge variant="secondary" className="bg-blue-500/10 text-blue-500 hover:bg-blue-500/20">{flashcardCount} cards</Badge>}
+                                {hasFlashcards && <Badge variant="secondary" className="bg-blue-500/10 text-blue-700 dark:text-blue-300">{flashcardCount} cards</Badge>}
                             </CardTitle>
                             <CardDescription className="pt-2 text-sm leading-relaxed">
                                 Review extracted key concepts, terms, and facts with interactive flip cards.
@@ -325,7 +251,7 @@ export default function StudyDashboardPage() {
                             ) : (
                                 <Button
                                     variant="outline"
-                                    className="w-full border-blue-500/30 text-blue-500 hover:bg-blue-500/10"
+                                    className="w-full border-blue-500/30 text-blue-700 hover:bg-blue-500/10 dark:text-blue-300"
                                     onClick={handleGenerateFlashcards}
                                     disabled={isGeneratingCards}
                                 >
@@ -346,7 +272,7 @@ export default function StudyDashboardPage() {
                             </div>
                             <CardTitle className="flex items-center justify-between">
                                 Quiz
-                                {hasQuiz && <Badge variant="secondary" className="bg-green-500/10 text-green-500 hover:bg-green-500/20">{quizCount} Qs</Badge>}
+                                {hasQuiz && <Badge variant="secondary" className="bg-green-500/10 text-green-800 dark:text-green-300">{quizCount} Qs</Badge>}
                             </CardTitle>
                             <CardDescription className="pt-2 text-sm leading-relaxed">
                                 Test your knowledge and comprehension with generated multiple-choice questions.
@@ -354,13 +280,13 @@ export default function StudyDashboardPage() {
                         </CardHeader>
                         <div className="p-6 pt-0 relative mt-auto">
                             {hasQuiz ? (
-                                <Button className="w-full bg-green-600 hover:bg-green-700 text-white transition-colors">
+                                <Button className="w-full bg-green-700 hover:bg-green-800 text-white transition-colors">
                                     Take Quiz <Play className="w-4 h-4 ml-2 fill-current" />
                                 </Button>
                             ) : (
                                 <Button
                                     variant="outline"
-                                    className="w-full border-green-500/30 text-green-500 hover:bg-green-500/10"
+                                    className="w-full border-green-500/30 text-green-800 hover:bg-green-500/10 dark:text-green-300"
                                     onClick={handleGenerateQuiz}
                                     disabled={isGeneratingQuiz}
                                 >
@@ -381,7 +307,7 @@ export default function StudyDashboardPage() {
                             </div>
                             <CardTitle className="flex items-center justify-between">
                                 Chat Assistant
-                                <Badge variant="secondary" className="bg-purple-500/10 text-purple-500 hover:bg-purple-500/20">Ready</Badge>
+                                <Badge variant="secondary" className="bg-purple-500/10 text-purple-700 dark:text-purple-300">Ready</Badge>
                             </CardTitle>
                             <CardDescription className="pt-2 text-sm leading-relaxed">
                                 Ask questions and dive deeper into the specific material with an AI tutor.

@@ -1,49 +1,52 @@
-import fitz  # PyMuPDF
-from fastapi import HTTPException
-import io
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 
-def validate_pdf(file_bytes: bytes, filename: str) -> None:
-    """Validates if the file is a PDF and within size limits."""
-    if len(file_bytes) > 20 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="File too large (max 20MB)")
-    
-    if not filename.lower().endswith('.pdf'):
-        raise HTTPException(status_code=400, detail="Only PDF files are accepted")
-    
+import fitz
+
+from app.errors import PublicError
+from app.limits import PDF_MAX_PAGES
+
+_pdf_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mupdf")
+
+
+async def validate_pdf(file_bytes: bytes, filename: str) -> None:
+    await asyncio.get_running_loop().run_in_executor(_pdf_executor, _validate_pdf, file_bytes, filename)
+
+
+def _validate_pdf(file_bytes: bytes, filename: str) -> None:
+    """Validate the PDF format and page count before scheduling extraction."""
+    if not filename.lower().endswith(".pdf"):
+        raise PublicError(400, "Only PDF files are accepted.")
+
     try:
-        fitz.open(stream=file_bytes, filetype="pdf")
-    except Exception:
-        raise HTTPException(status_code=400, detail="Corrupted or invalid PDF file")
+        with fitz.open(stream=file_bytes, filetype="pdf") as document:
+            page_count = len(document)
+    except (RuntimeError, ValueError):
+        raise PublicError(400, "Corrupted or invalid PDF file.") from None
+    if page_count > PDF_MAX_PAGES:
+        raise PublicError(413, "PDF exceeds 200 pages.", code="pdf_too_large")
+
 
 async def extract_pdf_text(file_bytes: bytes, filename: str) -> dict:
-    """
-    Extracts text from an uploaded PDF file.
-    """
-    try:
-        doc = fitz.open(stream=file_bytes, filetype="pdf")
-        pages = []
-        full_text_parts = []
-        
-        for page_num, page in enumerate(doc, 1):
+    """Extract the text and page locations from an uploaded PDF."""
+    return await asyncio.get_running_loop().run_in_executor(_pdf_executor, _extract_pdf_text, file_bytes, filename)
+
+
+def _extract_pdf_text(file_bytes: bytes, filename: str) -> dict:
+    pages = []
+    with fitz.open(stream=file_bytes, filetype="pdf") as document:
+        page_count = len(document)
+        for page_num, page in enumerate(document, 1):
             text = page.get_text("text")
             if text.strip():
                 pages.append({"page_num": page_num, "text": text})
-                full_text_parts.append(text)
-        
-        full_text = "\n\n".join(full_text_parts)
-        
-        if not full_text.strip():
-            raise HTTPException(status_code=400, detail="PDF contains no extractable text")
-            
-        title = filename.rsplit(".", 1)[0]
-        
-        return {
-            "title": title,
-            "full_text": full_text,
-            "page_count": len(doc),
-            "pages": pages
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to extract PDF text: {str(e)}")
+
+    if not pages:
+        raise PublicError(400, "PDF contains no extractable text.")
+
+    return {
+        "title": filename.rsplit(".", 1)[0],
+        "full_text": "\n\n".join(page["text"] for page in pages),
+        "page_count": page_count,
+        "pages": pages,
+    }

@@ -1,39 +1,30 @@
+"""Check DNS, TCP and HTTPS reachability for an explicitly selected hostname."""
+
+import argparse
 import socket
+
 import dns.resolver
 import httpx
-import asyncio
 
-async def diagnose():
-    host = "kvntrynsbcwdvyxeuemr.supabase.co"
-    print(f"--- Diagnosing connection to {host} ---")
-    
-    # 1. DNS Resolution
-    try:
-        ip = socket.gethostbyname(host)
-        print(f"[OK] DNS resolved {host} to {ip}")
-    except Exception as e:
-        print(f"[FAIL] DNS resolution failed: {e}")
-        return
 
-    # 2. Socket Connection (Port 443)
-    try:
-        s = socket.create_connection((host, 443), timeout=5)
-        print(f"[OK] Successfully established TCP connection to {host}:443")
-        s.close()
-    except Exception as e:
-        print(f"[FAIL] TCP connection to {host}:443 failed: {e}")
-        print("Suggestion: Check your firewall or proxy settings. Port 443 might be blocked for Python.")
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("host", help="Hostname approved for this check")
+    parser.add_argument("--live", action="store_true", required=True, help="Enable network requests")
+    args = parser.parse_args()
+    url = httpx.URL(scheme="https", host=args.host)
 
-    # 3. HTTP Request
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
-            resp = await client.get(f"https://{host}")
-            print(f"[OK] HTTP GET successful. Status: {resp.status_code}")
-    except Exception as e:
-        print(f"[FAIL] HTTP GET failed: {e}")
+        answer = dns.resolver.resolve(url.host, "A", lifetime=5)
+        print(f"DNS returned {len(answer)} IPv4 addresses.")
+        with socket.create_connection((url.host, 443), timeout=5):
+            print("TCP port 443 is reachable.")
+        response = httpx.get(url, timeout=5, trust_env=False)
+        print(f"HTTPS returned status {response.status_code}.")
+    except (dns.exception.DNSException, OSError, httpx.HTTPError) as error:
+        parser.exit(1, f"Connection check failed ({type(error).__name__}).\n")
+    return 0
+
 
 if __name__ == "__main__":
-    try:
-        asyncio.run(diagnose())
-    except Exception as e:
-        print(f"Error running diagnostic: {e}")
+    raise SystemExit(main())

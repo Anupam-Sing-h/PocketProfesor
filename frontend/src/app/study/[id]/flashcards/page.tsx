@@ -1,113 +1,73 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { BookOpen, ChevronLeft, ChevronRight, RotateCcw, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { PageLoading } from "@/components/ui/page-loading";
 import { FlipCard } from "@/components/flashcard/flip-card";
-import { toast } from "sonner";
-import { api } from "@/lib/api";
+import { useGeneration } from "@/hooks/use-generation";
+import { api, ApiError } from "@/lib/api";
 import { useSwipe } from "@/hooks/use-swipe";
 import type { Flashcard } from "@/types";
 
 export default function FlashcardsPage() {
-    const params = useParams();
-    const router = useRouter();
-    const contentId = params.id as string;
+    const contentId = useParams<{id: string}>().id;
+    return <Deck key={contentId} contentId={contentId} />;
+}
 
+function Deck({ contentId }: { contentId: string }) {
+    const router = useRouter();
+    const [loadFailed, setLoadFailed] = useState(false);
     const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
     const [isLoading, setIsLoading] = useState(true);
-    const [isGenerating, setIsGenerating] = useState(false);
-
     const [currentIndex, setCurrentIndex] = useState(0);
     const [isFlipped, setIsFlipped] = useState(false);
+    const card = useRef<HTMLButtonElement>(null);
+    const focusCard = useRef(false);
 
-    const fetchFlashcards = useCallback(async () => {
-        try {
-            setIsLoading(true);
-            const data = await api.getFlashcards(contentId);
-            if (data && data.flashcards) {
-                setFlashcards(data.flashcards);
-            } else {
-                setFlashcards([]);
-            }
-            setCurrentIndex(0);
-            setIsFlipped(false);
-        } catch {
-            setFlashcards([]);
-        } finally {
-            setIsLoading(false);
-        }
+    useEffect(() => {
+        let active = true;
+        api.getFlashcards(contentId).then(data => {
+            if (active) setFlashcards(data.flashcards);
+        }).catch(error => {
+            if (active && !(error instanceof ApiError && error.status === 404)) setLoadFailed(true);
+        }).finally(() => {
+            if (active) setIsLoading(false);
+        });
+        return () => { active = false; };
     }, [contentId]);
 
-    // Track unique card views
-    const [viewedCards, setViewedCards] = useState<Set<number>>(new Set([0]));
-
-    useEffect(() => {
-        if (contentId) {
-            fetchFlashcards();
-        }
-    }, [contentId, fetchFlashcards]);
-
-    useEffect(() => {
-        if (flashcards.length > 0 && !viewedCards.has(currentIndex)) {
-            setViewedCards(prev => new Set(prev).add(currentIndex));
-            // Fire and forget to backend
-            api.updateFlashcardProgress(contentId).catch(console.error);
-        }
-    }, [currentIndex, contentId, flashcards.length, viewedCards]);
-
-    const handleNext = useCallback(() => {
-        if (currentIndex < flashcards.length - 1) {
-            setIsFlipped(false);
-            setTimeout(() => setCurrentIndex(prev => prev + 1), 150); // slight delay for unflip
-        }
-    }, [currentIndex, flashcards.length]);
-
-    const handlePrev = useCallback(() => {
-        if (currentIndex > 0) {
-            setIsFlipped(false);
-            setTimeout(() => setCurrentIndex(prev => prev - 1), 150);
-        }
-    }, [currentIndex]);
-
-    const handleGenerate = async () => {
-        setIsGenerating(true);
-        toast.message("Generating flashcards...");
-        try {
-            const data = await api.generateFlashcards(contentId);
+    const { pending: isGenerating, run: handleGenerate, error: generationError } = useGeneration(
+        id => api.generateFlashcards(contentId, id),
+        data => {
             setFlashcards(data.flashcards);
             setCurrentIndex(0);
             setIsFlipped(false);
-            toast.success("Flashcards generated successfully!");
-        } catch (error) {
-            toast.error("Generation failed", { description: error instanceof Error ? error.message : "Unknown error" });
-        } finally {
-            setIsGenerating(false);
-        }
-    };
+            focusCard.current = true;
+        },
+        true,
+    );
 
     useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            // Don't trigger if user is typing in an input
-            if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+        if (!focusCard.current) return;
+        card.current?.focus();
+        focusCard.current = false;
+    }, [flashcards]);
 
-            if (e.key === "ArrowRight") handleNext();
-            if (e.key === "ArrowLeft") handlePrev();
-            if (e.key === " " || e.key === "Spacebar") {
-                e.preventDefault();
-                setIsFlipped(prev => !prev);
-            }
-        };
+    function move(delta: number) {
+        const next = currentIndex + delta;
+        if (next < 0 || next >= flashcards.length) return;
+        setIsFlipped(false);
+        setCurrentIndex(next);
+    }
 
-        window.addEventListener("keydown", handleKeyDown);
-        return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [handleNext, handlePrev]);
+    const handleNext = () => move(1);
+    const handlePrev = () => move(-1);
+    const gestures = useSwipe(handleNext, handlePrev, flashcards);
 
-    const { onTouchStart, onTouchMove, onTouchEnd } = useSwipe(handleNext, handlePrev);
-
+    if (loadFailed) return <p role="alert">Flashcards unavailable. <Button onClick={() => location.reload()}>Retry</Button></p>;
     if (isLoading) {
         return <PageLoading count={1} />;
     }
@@ -116,13 +76,13 @@ export default function FlashcardsPage() {
         return (
             <div className="mx-auto max-w-3xl space-y-6 pt-6 px-4">
                 <div className="flex items-center gap-4">
-                    <Button variant="ghost" size="icon" onClick={() => router.push(`/study/${contentId}`)}>
+                    <Button variant="ghost" size="icon" aria-label="Back to study dashboard" onClick={() => router.push(`/study/${contentId}`)}>
                         <ArrowLeft className="h-5 w-5" />
                     </Button>
                     <h1 className="text-3xl font-bold tracking-tight">Flashcards</h1>
                 </div>
 
-                <div className="flex flex-col items-center justify-center py-24 text-center glass rounded-2xl border-dashed border-2 p-8">
+                <div className="flex flex-col items-center justify-center py-12 sm:py-24 text-center glass rounded-2xl border-dashed border-2 px-4 sm:px-8">
                     <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-primary/10 mb-6 text-primary">
                         <BookOpen className="h-10 w-10" />
                     </div>
@@ -130,9 +90,10 @@ export default function FlashcardsPage() {
                     <p className="mt-2 text-muted-foreground max-w-md mb-8">
                         Flashcards haven&apos;t been generated for this content yet. Click &quot;Generate&quot; to create a deck.
                     </p>
-                    <Button onClick={handleGenerate} disabled={isGenerating} size="lg">
-                        {isGenerating ? "Generating..." : "Generate Flashcards"}
+                    <Button onClick={handleGenerate} aria-disabled={isGenerating} size="lg">
+                        {isGenerating ? "Generating..." : generationError ? "Retry generation" : "Generate Flashcards"}
                     </Button>
+                    {generationError && <p role="alert" className="mt-3 text-sm">Could not confirm generation. {generationError}</p>}
                 </div>
             </div>
         );
@@ -144,58 +105,65 @@ export default function FlashcardsPage() {
         <div className="mx-auto max-w-4xl space-y-8 pt-6 px-4 pb-12">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex items-center gap-4">
-                    <Button variant="ghost" size="icon" onClick={() => router.push(`/study/${contentId}`)}>
+                    <Button variant="ghost" size="icon" aria-label="Back to study dashboard" onClick={() => router.push(`/study/${contentId}`)}>
                         <ArrowLeft className="h-5 w-5" />
                     </Button>
                     <div>
                         <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Flashcards Review</h1>
-                        <p className="text-sm text-muted-foreground mt-1">
+                        <p role="status" className="text-sm text-muted-foreground mt-1">
                             Card {currentIndex + 1} of {flashcards.length}
+                            <span className="sr-only">
+                                {isFlipped ? `. Answer. ${flashcards[currentIndex].back}` : `. Question. ${flashcards[currentIndex].front}`}
+                            </span>
                         </p>
                     </div>
                 </div>
-                <Button variant="outline" size="sm" onClick={handleGenerate} disabled={isGenerating}>
+                <Button variant="outline" onClick={handleGenerate} aria-disabled={isGenerating} className="min-h-11">
                     <RotateCcw className="h-4 w-4 mr-2" />
-                    {isGenerating ? "Regenerating..." : "Regenerate"}
+                    {isGenerating ? "Regenerating..." : generationError ? "Retry generation" : "Regenerate"}
                 </Button>
             </div>
 
-            <Progress value={progress} className="h-2" />
+            {generationError && <p role="alert" className="text-sm">Could not confirm generation. {generationError}</p>}
+            <Progress value={progress} aria-label="Flashcard position" aria-valuetext={`Card ${currentIndex + 1} of ${flashcards.length}`} className="h-2" />
 
-            <div
-                className="flex flex-col items-center justify-center pt-8 md:pt-12"
-                onTouchStart={onTouchStart}
-                onTouchMove={onTouchMove}
-                onTouchEnd={onTouchEnd}
-            >
+            <div className="flex flex-col items-center justify-center">
                 <FlipCard
+                    {...gestures}
+                    ref={card}
                     flashcard={flashcards[currentIndex]}
                     isFlipped={isFlipped}
-                    onFlip={() => setIsFlipped(!isFlipped)}
+                    onClick={() => setIsFlipped(flipped => !flipped)}
+                    onKeyDown={event => {
+                        if (event.altKey || event.ctrlKey || event.metaKey) return;
+                        if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+                            event.preventDefault();
+                            move(event.key === "ArrowRight" ? 1 : -1);
+                        }
+                        if (event.key === "Enter" && event.repeat) event.preventDefault();
+                    }}
                 />
 
-                <div className="mt-12 w-full flex items-center justify-between md:justify-center md:gap-8 gap-4 px-4 sm:px-0">
+                <div className="mt-6 w-full sm:max-w-sm grid grid-cols-2 gap-3">
                     <Button
                         variant="outline"
                         size="lg"
                         onClick={handlePrev}
-                        disabled={currentIndex === 0}
-                        className="w-[45%] md:w-40 h-14"
-                        title="Arrow Left"
+                        aria-disabled={currentIndex === 0}
+                        className="h-12 min-w-0 px-2 aria-disabled:opacity-50"
                     >
-                        <ChevronLeft className="h-5 w-5 mr-2" />
+                        <ChevronLeft className="size-4" />
                         Previous
                     </Button>
 
                     <Button
                         size="lg"
                         onClick={handleNext}
-                        disabled={currentIndex === flashcards.length - 1}
-                        className="w-[45%] md:w-40 h-14"
-                        title="Arrow Right"
+                        aria-disabled={currentIndex === flashcards.length - 1}
+                        className="h-12 min-w-0 px-2 aria-disabled:opacity-50"
                     >
                         Next
-                        <ChevronRight className="h-5 w-5 ml-2" />
+                        <ChevronRight className="size-4" />
                     </Button>
                 </div>
 

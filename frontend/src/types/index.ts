@@ -1,15 +1,18 @@
 // ─── Content ───
-export interface Content {
+export interface ContentSummary {
     id: string;
     title: string;
     source_type: "youtube" | "pdf";
-    source_url: string;
-    raw_text: string;
     status: "processing" | "ready" | "error";
     created_at: string;
-    thumbnail_url?: string;
-    page_count?: number;
-    duration?: string;
+    thumbnail_url?: string | null;
+    page_count?: number | null;
+    duration?: string | null;
+}
+
+export interface Content extends ContentSummary {
+    source_url: string | null;
+    raw_text: string;
 }
 
 // ─── Flashcard ───
@@ -23,6 +26,7 @@ export interface Flashcard {
 }
 
 export interface FlashcardSet {
+    version_id: string;
     flashcards: Flashcard[];
     content_id: string;
 }
@@ -32,11 +36,11 @@ export interface QuizQuestion {
     id: number;
     question: string;
     options: string[];
-    correct_answer: string;
-    explanation: string;
 }
 
 export interface Quiz {
+    version_id: string;
+    latest_result: Pick<QuizEvaluation, "score" | "total" | "percentage"> | null;
     questions: QuizQuestion[];
     content_id: string;
 }
@@ -57,6 +61,11 @@ export interface QuizEvaluation {
 }
 
 // ─── Chat ───
+export interface ContentPassage {
+    text: string;
+    page: number | null;
+}
+
 export interface ChatMessage {
     id: string;
     role: "user" | "assistant";
@@ -73,6 +82,14 @@ export interface StudyProgress {
     quiz_score: number;
     quiz_attempts: number;
     last_studied: string;
+}
+
+export interface StudyOverview {
+    content: ContentSummary;
+    flashcard_count: number;
+    quiz_count: number;
+    chat_count: number;
+    progress: Omit<StudyProgress, "last_studied">;
 }
 
 // ─── API Response ───

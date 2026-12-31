@@ -1,63 +1,57 @@
-import { useState, useEffect } from 'react';
-import { api } from '@/lib/api';
-import type { Content } from '@/types';
+import { useEffect, useState } from "react";
+import { api, ApiError } from "@/lib/api";
+import type { Content, StudyOverview } from "@/types";
+
+type Status = Content["status"] | "missing" | "unavailable" | "paused";
+
+export function pollContent(contentId: string, publish: (status: Status, overview?: StudyOverview) => void) {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const deadline = setTimeout(() => {
+        stop();
+        publish("paused");
+    }, 300_000);
+
+    function stop() {
+        controller.abort();
+        clearTimeout(timer);
+        clearTimeout(deadline);
+    }
+
+    async function check() {
+        try {
+            const data = await api.getStudyOverview(contentId, controller.signal);
+            if (controller.signal.aborted) return;
+            publish(data.content.status, data);
+            if (data.content.status !== "processing") {
+                stop();
+                return;
+            }
+        } catch (error) {
+            if (controller.signal.aborted) return;
+            if (error instanceof ApiError && error.status === 404) {
+                stop();
+                publish("missing");
+                return;
+            }
+            publish("unavailable");
+        }
+        timer = setTimeout(check, 3000);
+    }
+
+    void check();
+    return stop;
+}
 
 export function useContentStatus(contentId: string) {
-    const [status, setStatus] = useState<string>('processing');
-    const [content, setContent] = useState<Content | null>(null);
+    const [status, setStatus] = useState<Status>("processing");
+    const [overview, setOverview] = useState<StudyOverview | null>(null);
+    const [pollVersion, setPollVersion] = useState(0);
 
-    useEffect(() => {
-        // Initial fetch
-        let isMounted = true;
+    useEffect(() => pollContent(contentId, (status, data) => {
+        setStatus(status);
+        if (data) setOverview(data);
+    }), [contentId, pollVersion]);
 
-        const fetchContent = async () => {
-            try {
-                const data = await api.getContent(contentId);
-                if (isMounted) {
-                    setContent(data);
-                    setStatus(data.status);
-                }
-            } catch {
-                if (isMounted) {
-                    setStatus('error');
-                }
-            }
-        };
-
-        fetchContent();
-
-        return () => {
-            isMounted = false;
-        };
-    }, [contentId]);
-
-    useEffect(() => {
-        if (status !== 'processing') return;
-
-        let isMounted = true;
-        const interval = setInterval(async () => {
-            try {
-                const data = await api.getContent(contentId);
-                if (isMounted) {
-                    setContent(data);
-                    setStatus(data.status);
-                    if (data.status !== 'processing') {
-                        clearInterval(interval);
-                    }
-                }
-            } catch {
-                if (isMounted) {
-                    setStatus('error');
-                    clearInterval(interval);
-                }
-            }
-        }, 3000); // Poll every 3 seconds
-
-        return () => {
-            isMounted = false;
-            clearInterval(interval);
-        };
-    }, [contentId, status]);
-
-    return { status, content };
+    return { status, overview, refresh: () => setPollVersion(version => version + 1) };
 }

@@ -1,22 +1,5 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { proxyJson } from "@/lib/api-proxy";
 
-export async function GET() {
-    try {
-        const backendUrl = process.env.BACKEND_URL || 'http://localhost:8000';
-
-        const response = await fetch(`${backendUrl}/contents`, {
-            cache: 'no-store',
-        });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-            return NextResponse.json(data, { status: response.status });
-        }
-
-        return NextResponse.json(data);
-    } catch (error) {
-        console.error('API Proxy Error (list contents):', error);
-        return NextResponse.json({ detail: 'Failed to fetch contents' }, { status: 500 });
-    }
+export async function GET(request: Request) {
+    return proxyJson(request, "/contents", "Failed to fetch contents");
 }
