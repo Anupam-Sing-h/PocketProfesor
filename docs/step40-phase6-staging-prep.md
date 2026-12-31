@@ -1,0 +1,31 @@
+# Step 40. Phase 6 staging preparation
+
+**31 December 2026. Source pinned. Staging approval pending.** Use merge commit `0bd98bdbffb4888e195aa67e7b42de2b0c2eb966` on `main` and scheduler `simple-interval-v1`. Both GitHub Actions jobs passed on this commit. The frontend and backend trees are `e03e9fd2845a3db27b4bcc7c50acff0633afa988` and `888deaea5525f5cf5595696750b379b12409a7b9`. Record the Phase 6 Render image digest and Vercel deployment ID when release is authorized. The protected Phase 5 build is still in place. [Pinned commit](https://github.com/Anupam-Sing-h/PocketProfesor/commit/0bd98bdbffb4888e195aa67e7b42de2b0c2eb966) [Main CI run](https://github.com/Anupam-Sing-h/PocketProfesor/actions/runs/53000449542)
+
+## Checks before approval
+
+- [x] Confirm the staging migration ledger matches all eight baseline versions through `20261229170000`. The read-only catalog check confirmed that `flashcards` and the spend ledger exist. The three Phase 6 migrations are pending, and the stable card ID column and review tables are absent.
+- [x] Record the fallback pair. Render deployment `dep-dcqc0eqjnfac73f0v2rg` is live with image digest `sha256:8ed977472e44138e2fc44f5f8a1d8d7537c1061497882c7ff7bf7e32e211d293`. The recorded protected Vercel candidate `dpl_FhVZjqHNrWpuSFV3KhQTzon8Q5ZF` reports Ready. Recheck the actual protected URL and basic signed-in study against this pair before changing staging. [Step 36 deployment record](step36-invitation-decision.md#evidence-reviewed)
+- [ ] Restore a current, encrypted pre-migration snapshot in isolation. The latest local receipt is from **30 December at 07:49:58 UTC**, about 33 hours old at review time. Its encrypted database and PDF files are present. The Windows backup task's latest recorded run returned exit code `1` on 31 December at 13:04:59 UTC. Find the failure, verify a new successful receipt, and check that the recovery point is within 24 hours at the staging change window.
+- [ ] Update the backup and restore procedure for Phase 6 and prove it with synthetic data in isolation. The existing local capture checks the eight-migration baseline and its table allowlist omits `flashcard_review_events` and `flashcard_review_state`. Back up Auth and application data, all four meter tables, the migration ledger, and the bytes of each private Storage object. Verify restored stable card IDs, new inserts, saved receipts including retired cards, schedules, account isolation, private PDF hashes and meter totals. Record elapsed time against the one-business-day recovery target. Keep encrypted snapshots for at most 30 days. [Recovery targets](step32-phase5-closeout.md#data-handling-and-recovery) [Supabase backup scope](https://supabase.com/docs/guides/platform/backups)
+- [ ] Confirm the change window and who owns the go, stop and restart decisions. Recheck closed registration, protected staging access, the dummy fixture and device pair, and the approved synthetic usage limits with zero live provider calls. Obtain explicit approval for the database and app changes. Pilot invitations require their own decision. [Pilot scope](one-person-pilot-decision.md#scope-and-ownership)
+
+## Migration and app order after approval
+
+Keep staging access restricted and pause writes for the change window. Confirm the current staging project and migration ledger again, take the fresh recovery snapshot, and preserve both fallback artifacts. The scheduler migration backfills existing flashcards and validates constraints. Allow for the table lock during that work.
+
+| Order | Migration | Readback |
+| --- | --- | --- |
+| 1 | [`20261230142331` review scheduler](../supabase/migrations/20261230142331_review_scheduler.sql) | Stable IDs are populated for existing cards. The event and schedule tables have owner-scoped RLS. A legacy card has no new review event until the learner rates it. |
+| 2 | [`20261230180023` daily review queue](../supabase/migrations/20261230180023_daily_review_queue.sql) | The scoped queue reads the scheduler tables. The quiz suggestion creates a card only after an explicit add, and a duplicate leaves the deck unchanged. |
+| 3 | [`20261231155314` review history export](../supabase/migrations/20261231155314_export_flashcard_review_history.sql) | A signed-in owner can export their own saved events and schedules. Anonymous and foreign reads are denied. |
+
+Each migration has its own transaction. If one fails, stop the sequence, read back the ledger and schema, and keep the current app pair in place while deciding whether to correct and continue. Reconcile the migration ledger with the pinned source before releasing the apps. [Supabase migration history](https://supabase.com/docs/guides/deployment/database-migrations)
+
+Deploy the pinned backend after the migrations and check authenticated ingress, readiness and saved-study reads. Then release the protected frontend and record both build IDs. With two dummy accounts on two devices, verify keyboard ratings, a single saved event after a retry, persistence on the second device, retired card history, owner-only export and deletion, and zero live provider calls. Save dated results before proposing the pilot. [Offline test for expected behavior](../scripts/study_flow/reviews.py)
+
+## Rollback checks
+
+1. Keep admissions closed on a migration failure. On an access, isolation or data incident, close the affected paths and stop new writes. For review-only failures, pause rating and quiz-card mutations using the documented database grants and verify saved study and history export. [Review pause](phase6-closeout.md#pause-and-recovery)
+2. Use the pinned previous image and protected frontend together if the app needs to roll back. Keep the additive schema and review history in place. Verify protected ingress, saved lessons and meter continuity on the fallback pair.
+3. If data recovery is required, restore to an isolated target. Compare the migration ledger, IDs, review rows, due dates, Auth and Storage access, PDF bytes and all four meter tables. Reapply lesson and account deletions recorded after the snapshot. Bring access back only with owner approval after validating the restored system. [Stop and restart](step32-phase5-closeout.md#stop-and-restart)
