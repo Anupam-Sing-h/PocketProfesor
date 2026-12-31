@@ -8,6 +8,12 @@ Use `simple-interval-v1` for the first daily review queue. Its fixed rules fit a
 
 An exact question and answer pair within a lesson keeps its stable ID when the deck is regenerated, even if the card moves or its difficulty label changes. A changed question or answer starts with a new ID. A card removed from the active deck leaves the active review rows while its review events retain their original deck version. An exact pair that returns later resumes its schedule. The current active review rows use a null due date for a new card. Existing progress counts stay available as study activity. Rated history starts with explicit submissions.
 
+## Review data lifecycle
+
+Use **Download review history** in Daily review to get a versioned JSON snapshot for the signed-in account. It contains saved ratings, including retired cards, and their scheduling state. The file identifies cards by lesson ID, stable card ID and deck version. Lesson text, card text and chat are outside this export. Keep any downloaded copy private.
+
+Review events and schedules remain in the active database until the owning lesson or account is deleted. Deck regeneration retains earlier receipts, and a retired card leaves the due queue. **Delete Permanently** in Library deletes the lesson and cascades to its review events and scheduling state. Replaying an earlier rating for the deleted lesson returns 404. The pilot recovery policy allows encrypted snapshots to retain previously captured data for up to 30 days. Before restoring access from a snapshot, reapply lesson and account deletions made after that snapshot. [Pilot retention policy](one-person-pilot-decision.md#scope-and-ownership)
+
 ## Scheduler rules and fixtures
 
 Again resets the interval and schedules ten minutes after the review. Hard rounds 1.2 times the previous interval up to a whole day, with a one-day minimum. Good doubles the interval with a two-day minimum. Easy triples it with a four-day minimum. Day intervals are capped at 365 days. A day is 24 elapsed hours, and overdue or early reviews start the next interval at the server review time. A card becomes due at its exact UTC timestamp. Midnight only changes the date used to group cards for display.
@@ -42,8 +48,10 @@ The fixture counts cards once they have entered the review sequence and includes
 
 ## Local verification
 
-From the repository root on Windows, install `fsrs==6.3.5` in the backend virtual environment and run `backend/.venv/Scripts/python.exe -B supabase/rehearsal/run.py --reviews`. The runner uses the cached rehearsal image `sha256:3cf4351ead31eae669cbb78b3cd02b4ac69c9d8e188050ff77bbbd2c57c54699` with networking disabled. It applies the migrations through `20261230142331`, including an upgrade of two accounts with preexisting decks and view counts. It uses FastAPI and PostgREST for submissions and reads, then reads the rows back independently in PostgreSQL.
+From the repository root on Windows, install `fsrs==6.3.5` in the backend virtual environment and run `backend/.venv/Scripts/python.exe -B supabase/rehearsal/run.py --reviews`. The runner uses the cached rehearsal image `sha256:3cf4351ead31eae669cbb78b3cd02b4ac69c9d8e188050ff77bbbd2c57c54699` with networking disabled. It upgrades two accounts with preexisting decks and view counts and applies the review history migration. It uses FastAPI and PostgREST for submissions and reads, then reads the rows back independently in PostgreSQL.
 
 The rehearsal returned one receipt and one two-day schedule for simultaneous retries. It rejected cross-account access, allowed the same request ID in two accounts, rejected direct table writes, and proved that a forced schedule write failure rolls back its event. It then retried the failed request successfully. It stored all four ratings and verified that regeneration copied the unchanged card's schedule, retained three earlier receipts, and removed a previously rated replacement from the active queue. A fixed-clock check also verified a 24-hour interval across the New York daylight saving transition.
 
-The milestone is on `feat/phase-6-review-scheduler` at commit `d6a942f`, based on `dbab7aa`. Verification used the local migration and API. The Step 36 decision records the later owner approval for the hosted session. [Step 36 owner confirmation](step36-invitation-decision.md#owner-confirmation-for-external-access)
+The history rehearsal compares each account's JSON with its PostgreSQL rows, including the earlier deck version. It then checks that deleting one learner's lesson clears both review tables for that learner, leaves the other learner's data available, and prevents a rating retry from recreating the deleted rows. The UI rehearsal uses dummy accounts and a separate browser sign-in. A hosted device check belongs to a separately approved candidate.
+
+The scheduler milestone is on `feat/phase-6-review-scheduler` at commit `d6a942f`, based on `dbab7aa`. Verification used the local migration and API. The Step 36 decision records the later owner approval for the hosted session. [Step 36 owner confirmation](step36-invitation-decision.md#owner-confirmation-for-external-access)

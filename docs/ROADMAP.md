@@ -244,7 +244,7 @@ Keep the session, job and source contracts established in Phases 2–4.
 
 ## Slice 8. Phase 6. Test a daily review loop
 
-The approved daily review pilot uses `simple-interval-v1`. [Scheduler decision](phase6-review-scheduler.md)
+Complete development and verification using dummy accounts. Use `simple-interval-v1` and start the seven-day pilot only after the owner authorizes the observation window. [Scheduler decision](phase6-review-scheduler.md)
 
 - Depends on: slice 7
 - Files: proposed review migrations, backend review service and endpoints, home and flashcard pages, test fixtures and product measurement notes.
@@ -256,20 +256,20 @@ The approved daily review pilot uses `simple-interval-v1`. [Scheduler decision](
 1. Store review events by learner, card, timestamp and unique request ID. Distinguish new, due, suspended and retired cards. Define how changed cards relate to earlier versions. Do not convert legacy view counts into successful recalls.
 2. Compare a simple review schedule with FSRS using fixed timestamps and documented ratings. Select one scheduler, record its version and compute due dates on the server. Define timezone and overdue behavior.
 3. Build a due-today queue with Again, Hard, Good and Easy actions, keyboard equivalents, source links and clear empty states. Let learners review suggested cards from missed questions before adding them.
-4. Keep review history when a set is regenerated. Deduplicate concurrent submissions. Define how a learner exports or deletes study history and how event retention works.
+4. Keep review history when a set is regenerated. Deduplicate concurrent submissions. Let learners download rating history and scheduling state from Daily review. Remove a lesson's review history and schedule when the learner deletes the lesson in Library. [Review data lifecycle](phase6-review-scheduler.md#review-data-lifecycle)
 5. Define the pilot cohort and observation window before collecting data. Measure first review, day-one and day-seven return, due reviews completed, later recall and cost per returning learner. Keep analytics free of raw documents and messages.
 
 ### Acceptance criteria
 
 - [x] Fixed-clock tests verify due dates for all ratings, repeated submissions, day boundaries and overdue cards. A retry changes the schedule exactly once. A second account cannot see the first account's queue.
 - [ ] Opening or flipping a card produces no recall event. An explicit rating persists after reload and on a second device. Regeneration keeps historical reviews and excludes retired cards from the queue.
-- [ ] A missed quiz question can produce a source-linked suggestion without silently adding a duplicate. Export and deletion checks account for reviews, scheduling state and retained events.
+- [x] A missed quiz question can produce a source-linked suggestion without silently adding a duplicate. Export and deletion checks account for reviews, scheduling state and retained events.
 - [ ] A pilot report includes cohort size, observation period, denominators and cost. Wait for the day-seven window before reporting returns. Record whether to continue, revise or stop. Do not equate return rate with improved recall.
 
 ### Verification and rollback
 
 - Proof: L3. Seed two learners and a fixed clock, rate cards, advance time, replay a request, regenerate the deck and compare the queue and event log across sessions. Verify pilot aggregates against synthetic events first.
-- Local verification: the [scheduler rehearsal](../supabase/rehearsal/run.py) exercises due dates, retries and account isolation. The [browser rehearsal](../scripts/study_flow/reviews.py) opens Due today from Home, verifies progress after reload for two dummy accounts, checks the source link, and reads back the original rating after a retired card leaves the queue.
+- Local verification: the [scheduler rehearsal](../supabase/rehearsal/run.py) exercises due dates, retries, account isolation, exports and deletion. The [browser rehearsal](../scripts/study_flow/reviews.py) opens Due today from Home, checks progress after reload and a fresh sign-in, downloads the history of two dummy accounts, and deletes a dummy lesson in Library.
 - Rollback: disable scheduling and new event collection while keeping ordinary study access. Preserve review events so due dates can be recomputed.
 
 ## Slice 9. Phase 7. Choose one expansion

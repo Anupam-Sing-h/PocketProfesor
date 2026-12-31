@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, BookOpen, CalendarClock, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, BookOpen, CalendarClock, CheckCircle2, Download } from "lucide-react";
 import { FlipCard } from "@/components/flashcard/flip-card";
 import { Button } from "@/components/ui/button";
 import { ApiError, api } from "@/lib/api";
@@ -28,6 +28,7 @@ export function DailyReview({ contentId }: { contentId?: string }) {
     const [saving, setSaving] = useState(false);
     const [saveFailed, setSaveFailed] = useState(false);
     const [announcement, setAnnouncement] = useState("");
+    const [exporting, setExporting] = useState(false);
     const attempt = useRef<ReviewRequest | null>(null);
     const inFlight = useRef(false);
     const focusNext = useRef(false);
@@ -70,6 +71,27 @@ export function DailyReview({ contentId }: { contentId?: string }) {
         setQueue(null);
         setLoadFailed(false);
         setRevision(value => value + 1);
+    }
+
+    async function downloadHistory() {
+        setExporting(true);
+        setAnnouncement("");
+        try {
+            const history = await api.getReviewHistory();
+            const url = URL.createObjectURL(new Blob([JSON.stringify(history, null, 2)], { type: "application/json" }));
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = "flashcard-review-history.json";
+            document.body.append(link);
+            link.click();
+            link.remove();
+            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            setAnnouncement("Review history download started.");
+        } catch {
+            setAnnouncement("Could not download review history. Try again.");
+        } finally {
+            setExporting(false);
+        }
     }
 
     async function save(rating?: ReviewRating) {
@@ -120,9 +142,15 @@ export function DailyReview({ contentId }: { contentId?: string }) {
                             {contentId ? "This lesson’s flashcards" : "Flashcards from your lessons"}
                         </p>
                     </div>
-                    {queue && <span className="rounded-full border bg-muted px-3 py-1.5 text-sm font-medium tabular-nums">
-                        {queue.due_count} due now
-                    </span>}
+                    <div className="flex flex-wrap items-center gap-3">
+                        {queue && <span className="rounded-full border bg-muted px-3 py-1.5 text-sm font-medium tabular-nums">
+                            {queue.due_count} due now
+                        </span>}
+                        {!contentId && <Button variant="outline" className="min-h-11" disabled={exporting} onClick={downloadHistory}>
+                            <Download className="size-4" aria-hidden="true" />
+                            {exporting ? "Downloading…" : "Download review history"}
+                        </Button>}
+                    </div>
                 </div>
             </header>
 

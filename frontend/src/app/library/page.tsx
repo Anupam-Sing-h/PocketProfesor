@@ -277,7 +277,7 @@ export default function LibraryPage() {
                     <DialogHeader>
                         <DialogTitle>Delete Content</DialogTitle>
                         <DialogDescription>
-                            Are you sure you want to delete &quot;{contentToDelete?.title}&quot;? This action cannot be undone and will remove all generated flashcards, quizzes, and chat history.
+                            Delete &quot;{contentToDelete?.title}&quot; and its study data, including flashcard review history and due dates? This action cannot be undone.
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter className="sm:justify-end gap-2 mt-4 mt:0">

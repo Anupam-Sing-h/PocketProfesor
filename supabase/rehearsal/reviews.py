@@ -25,6 +25,7 @@ STATE = "/flashcard_review_state"
 ACTIVE = "/active_flashcard_reviews"
 SUBMIT = "/flashcard-review-events"
 QUEUE = "/review-queue"
+HISTORY = "/review-history"
 
 
 def seed():
@@ -203,6 +204,47 @@ def verify_quiz_suggestion(client, db, a, b):
     print("The scoped queue hid future and foreign cards. A missed question appeared only after one explicit add.")
 
 
+def verify_history(client, rest, db, a, b):
+    assert client.get(HISTORY).status_code == 401
+    assert rest.post("/rpc/export_flashcard_review_history", json={}).status_code in (401, 403)
+    first = client.get(HISTORY, headers=a).raise_for_status()
+    assert first.headers["cache-control"] == "private, no-store"
+    a_export = first.json()
+    b_export = client.get(HISTORY, headers=b).raise_for_status().json()
+    assert a_export["schema_version"] == b_export["schema_version"] == 1
+
+    for owner, history, event_count in ((LESSON, a_export, 4), (CONTROL, b_export, 1)):
+        events = db.execute("""SELECT stable_card_id::text, version_id::text, request_id::text, rating, due_at
+            FROM flashcard_review_events WHERE owner_id = %s ORDER BY reviewed_at, request_id""", (owner,)).fetchall()
+        schedules = db.execute("""SELECT stable_card_id::text, interval_days, due_at FROM flashcard_review_state
+            WHERE owner_id = %s ORDER BY content_id, stable_card_id""", (owner,)).fetchall()
+        assert len(events) == event_count
+        assert [(item["stable_card_id"], item["version_id"], item["request_id"], item["rating"],
+                 datetime.fromisoformat(item["due_at"])) for item in history["review_events"]] == events
+        assert [(item["stable_card_id"], item["interval_days"], datetime.fromisoformat(item["due_at"]))
+                for item in history["schedules"]] == schedules
+
+    active = {str(row["stable_card_id"]) for row in rest.get(ACTIVE, headers=a).raise_for_status().json()}
+    assert {item["stable_card_id"] for item in a_export["review_events"]} - active
+    assert all("owner_id" not in item and "front" not in item and "back" not in item
+               for item in a_export["review_events"] + a_export["schedules"])
+
+    client.delete(f"/contents/{LESSON}", headers=a).raise_for_status()
+    purged = client.get(HISTORY, headers=a).raise_for_status().json()
+    assert purged["review_events"] == purged["schedules"] == []
+    assert client.get(QUEUE, headers=a).raise_for_status().json()["due_count"] == 0
+    old_request = {key: a_export["review_events"][0][key] for key in (
+        "content_id", "stable_card_id", "version_id", "request_id", "rating")}
+    old_request["stable_card_id"] = int(old_request["stable_card_id"])
+    assert client.post(SUBMIT, headers=a, json=old_request).status_code == 404
+    for table in ("flashcard_review_events", "flashcard_review_state"):
+        assert db.execute(f"SELECT count(*) FROM {table} WHERE owner_id = %s", (LESSON,)).fetchone() == (0,)
+    unaffected = client.get(HISTORY, headers=b).raise_for_status().json()
+    assert unaffected["review_events"] == b_export["review_events"]
+    assert unaffected["schedules"] == b_export["schedules"]
+    print("Both accounts exported their own schedules and receipts, including retired cards. Lesson deletion purged only its owner's rows.")
+
+
 def run():
     from accounts import Gateway, headers
 
@@ -219,6 +261,7 @@ def run():
                 compare(db)
                 verify(client, rest, db, headers(LESSON), headers(CONTROL))
                 verify_quiz_suggestion(client, db, headers(LESSON), headers(CONTROL))
+                verify_history(client, rest, db, headers(LESSON), headers(CONTROL))
         finally:
             proxy.shutdown()
             thread.join()

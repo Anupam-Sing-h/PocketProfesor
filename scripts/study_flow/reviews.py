@@ -3,10 +3,11 @@
 import argparse
 import base64
 import json
+from contextlib import closing
 from pathlib import Path
 from uuid import UUID
 
-from harness import ORIGIN, run, wait_for
+from harness import ORIGIN, get, run, wait_for
 from library import second_account
 from run import StudyBrowser, resume_pdf, sign_in
 
@@ -48,6 +49,35 @@ def reload_queue(browser, count):
     browser.send('Page.reload', ignoreCache=True)
     wait_for(lambda: browser.evaluate('performance.timeOrigin') != original_document and queue_count_is(browser, count),
              'the persisted queue after reload')
+
+
+def download_history(browser, name):
+    destination = browser.output / name
+    destination.mkdir()
+    browser.send('Browser.setDownloadBehavior', behavior='allow', downloadPath=str(destination))
+    browser.button('Download review history')
+    download = destination / 'flashcard-review-history.json'
+    wait_for(download.is_file, 'the review history download')
+    return json.loads(download.read_text(encoding='utf-8'))
+
+
+def verify_fresh_session(browser, identity):
+    port = browser.debugger_port
+    target = browser.send('Target.createTarget', url=ORIGIN + '/review')['targetId']
+    try:
+        def debugger_url():
+            _, body = get(port, '/json/list')
+            return next((tab['webSocketDebuggerUrl'] for tab in json.loads(body) if tab['id'] == target), None)
+
+        peer = StudyBrowser(wait_for(debugger_url, 'a separate review tab'), port, browser.output)
+        with closing(peer.socket):
+            peer.viewport(390, 820)
+            wait_for(lambda: peer.text('Sign in to PocketProfesor'), 'the independent sign-in screen')
+            sign_in(peer, identity)
+            wait_for(lambda: queue_count_is(peer, 11), 'the saved rating loaded after a separate sign-in')
+    finally:
+        browser.send('Target.closeTarget', targetId=target)
+    print('A separate sign-in at mobile width loaded the first learner’s saved queue.', flush=True)
 
 
 def verify_retirement(browser, sql, identity):
@@ -111,7 +141,20 @@ def verify_second_account(browser, sql):
     assert browser.text('Next review') and not browser.text('Offline Lesson')
     assert sql(f"SELECT rating FROM flashcard_review_events WHERE owner_id = '{owner}'") == 'easy'
     assert sql('SELECT count(*) FROM flashcard_review_events') == '2'
-    print('The second learner saw only their own due card. Their rating persisted after reload.', flush=True)
+    history = download_history(browser, 'second-learner-export')
+    assert [(event['content_id'], event['rating']) for event in history['review_events']] == [(str(lesson), 'easy')]
+    assert [row['content_id'] for row in history['schedules']] == [str(lesson)]
+
+    open_link(browser, 'section a[href="/library"]')
+    wait_for(lambda: browser.text('Other account only'), 'the second learner’s lesson')
+    open_link(browser, 'button[aria-label="Delete Other account only"]')
+    wait_for(lambda: browser.text('flashcard review history and due dates'), 'the deletion confirmation')
+    browser.button('Delete Permanently')
+    wait_for(lambda: not browser.text('Other account only'), 'the lesson leaving the library')
+    assert sql(f"SELECT count(*) FROM flashcard_review_events WHERE owner_id = '{owner}'") == '0'
+    assert sql(f"SELECT count(*) FROM flashcard_review_state WHERE owner_id = '{owner}'") == '0'
+    assert sql('SELECT count(*) FROM flashcard_review_events') == '1'
+    print('The second learner rated and exported their own card. Library deletion removed only their history.', flush=True)
 
 
 def exercise(browser, pdf, identity, sql, uploads, docker_exec):
@@ -150,6 +193,7 @@ def exercise(browser, pdf, identity, sql, uploads, docker_exec):
     browser.screenshot('daily-review-after-rating.png')
 
     reload_queue(browser, 11)
+    verify_fresh_session(browser, identity)
     open_link(browser, f'a[href="{lesson}#lesson-source"]')
     wait_for(lambda: browser.focused('#lesson-source'), 'focus on the source preview heading')
     browser.button('Show preview')
@@ -196,18 +240,30 @@ def exercise(browser, pdf, identity, sql, uploads, docker_exec):
     print('One missed question was already in the deck. The distinct question entered only after an explicit add.',
           flush=True)
     verify_retirement(browser, sql, identity)
+    browser.send('Page.navigate', url=ORIGIN + '/review')
+    wait_for(lambda: browser.text('Download review history'), 'the account-wide review page')
+    history = download_history(browser, 'first-learner-export')
+    receipt, = history['review_events']
+    schedule, = history['schedules']
+    assert receipt['request_id'] == requests[0]['request_id'] and receipt['version_id'] == requests[0]['version_id']
+    assert schedule['stable_card_id'] == receipt['stable_card_id'] == str(requests[0]['stable_card_id'])
     verify_second_account(browser, sql)
     return {'same_lesson_url': lesson, 'after': ready, 'rating_retries': 2, 'rating_events': 1,
             'cards_after_explicit_add': 13, 'duplicate_suggestion_verified': True,
             'source_opened': True, 'review_viewports': [320, 960], 'accounts_verified': 2,
-            'retired_card_excluded': True, 'retired_card_receipt_readable': True}
+            'retired_card_excluded': True, 'retired_card_receipt_readable': True,
+            'history_download_verified': True, 'owner_only_history_deletion_verified': True,
+            'separate_signin_verified': True}
 
 
 def trial(browser, *args):
     try:
         return exercise(browser, *args)
-    except Exception:
-        browser.screenshot('failure.png')
+    except Exception as error:
+        try:
+            browser.screenshot('failure.png')
+        except Exception as screenshot_error:
+            error.add_note(f'Could not capture failure screenshot ({type(screenshot_error).__name__}).')
         raise
 
 

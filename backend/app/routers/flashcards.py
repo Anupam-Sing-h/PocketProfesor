@@ -1,7 +1,7 @@
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 from pydantic import AwareDatetime, BaseModel, Field
 
 from app.database import AccountRoute, supabase
@@ -47,6 +47,12 @@ def read_review_queue(content_id: UUID | None = None):
     return supabase.rpc("flashcard_review_queue", {
         "p_content_id": str(content_id) if content_id else None,
     }).execute().data
+
+
+@router.get("/review-history")
+def export_review_history(response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    return supabase.rpc("export_flashcard_review_history", {}).execute().data
 
 
 @router.post("/flashcard-review-events", response_model=ReviewEventResponse)

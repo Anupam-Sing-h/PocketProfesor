@@ -129,6 +129,10 @@ class ApiClient {
         return this.request<ReviewQueue>(`/review-queue${query}`, { signal });
     }
 
+    getReviewHistory() {
+        return this.request<unknown>("/review-history");
+    }
+
     rateFlashcard(payload: ReviewRequest) {
         return this.request<ReviewReceipt>("/flashcard-review-events", {
             method: "POST", body: JSON.stringify(payload),
