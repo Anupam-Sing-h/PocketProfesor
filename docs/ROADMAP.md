@@ -244,7 +244,7 @@ Keep the session, job and source contracts established in Phases 2–4.
 
 ## Slice 8. Phase 6. Test a daily review loop
 
-Finish Phase 6 development and verification in PR #4 before merging. Use `simple-interval-v1` and keep the hosted release and seven-day pilot on hold. [Phase 6 status and pilot runbook](phase6-closeout.md) [Scheduler decision](phase6-review-scheduler.md)
+Phase 6 development and offline verification merged in PR #4 at `0bd98bd`. Use `simple-interval-v1`. Step 40 verified the staging backup and the isolated Phase 6 restore. The hosted release and seven-day pilot remain on hold. [Step 40 preparation](step40-phase6-staging-prep.md) [Phase 6 status](phase6-closeout.md) [Scheduler decision](phase6-review-scheduler.md)
 
 - Depends on: slice 7
 - Files: proposed review migrations, backend review service and endpoints, home and flashcard pages, test fixtures and product measurement notes.
