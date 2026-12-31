@@ -13,7 +13,6 @@ from app.prompts.flashcard_prompt import FLASHCARD_SYSTEM_PROMPT
 from app.prompts.quiz_prompt import QUIZ_SYSTEM_PROMPT
 from app.services.synthetic_lessons import COORDINATES, FILTERS, LESSONS, Lesson
 
-
 MATERIAL_KINDS = ("notes", "schedule", "mind-map", "knowledge-graph")
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 WORD = re.compile(r"\b[^\W\d_][\w-]{2,}\b")

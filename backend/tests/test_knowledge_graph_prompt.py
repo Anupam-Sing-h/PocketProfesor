@@ -2,7 +2,10 @@
 from json import JSONDecoder
 
 from app.models.study_materials import KnowledgeGraph
-from app.prompts.study_material_prompt import KNOWLEDGE_GRAPH_SCHEMA, STUDY_MATERIAL_SYSTEM
+from app.prompts.study_material_prompt import (
+    KNOWLEDGE_GRAPH_SCHEMA,
+    STUDY_MATERIAL_SYSTEM,
+)
 
 
 def test_prompt_demonstrates_both_steps_through_the_named_actor():
