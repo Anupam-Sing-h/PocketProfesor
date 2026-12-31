@@ -72,6 +72,12 @@ jobs:
             --image pocketprofessor-study-fixture \
             --chromium "$(command -v google-chrome)" \
             --output "$RUNNER_TEMP/study-flow"
+      - name: Run the offline review flow in Chrome
+        run: |
+          backend/.venv/bin/python -B scripts/study_flow/reviews.py \
+            --image pocketprofessor-study-fixture \
+            --chromium "$(command -v google-chrome)" \
+            --output "$RUNNER_TEMP/review-flow"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -79,4 +85,6 @@ jobs:
           path: |
             ${{ runner.temp }}/study-flow/result.json
             ${{ runner.temp }}/study-flow/*.png
+            ${{ runner.temp }}/review-flow/result.json
+            ${{ runner.temp }}/review-flow/*.png
           retention-days: 7
