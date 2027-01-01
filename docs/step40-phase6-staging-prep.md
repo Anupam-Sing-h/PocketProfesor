@@ -26,9 +26,9 @@
 
 **1 January 2027.** The owner signed in as the first learner on a second physical device and reported **0 due now** and **Next review** on 3 January 2027 at 3:16 PM IST, matching the desktop. The desktop browser's downloaded history contained one Good event and its matching schedule at 09:46 UTC. At 10:28 UTC the hosted API showed only the second learner's own due card in its queue and no entries in its export. Both accounts received empty queues when scoped to the other account's lesson.
 
-The second learner's browser checks are pending. Sign in to that account in a separate tab on the exact candidate. Confirm the queue shows only its card and that its export is empty. Rate the card, export its history, then delete only that dummy lesson in **Library**. Export again and check that both arrays are empty. Verify the first learner's original rating and schedule still appear. [Protected candidate](https://pocketprofessor-staging-6hpldm8yq.vercel.app/)
+**1 January 2027, 10:45 UTC.** The second learner's browser queue showed only its own card. Pressing **4** saved **Easy**. The browser downloaded one Easy event and one matching schedule for that lesson. Deleting the lesson in **Library** emptied the queue and removed the next due time. A second browser download contained zero events and zero schedules. The database confirmed that the lesson and both review rows were gone. A fresh sign-in returned the first learner's original rating and schedule, with every field matching the earlier browser download. All four meter tables matched the baseline. Live provider calls were zero. [Protected candidate](https://pocketprofessor-staging-6hpldm8yq.vercel.app/)
 
-Record the outcomes. Keep credentials and individual exports out of Git. Close the dummy accounts and remove the remaining fixture after verification. The seven-day pilot remains on hold.
+The two-device walkthrough is complete. The dummy accounts and the first learner's fixture are available for follow-up checks. Keep credentials and individual exports out of Git. The seven-day pilot remains on hold and requires separate approval.
 
 ## Migration and app order after approval
 
