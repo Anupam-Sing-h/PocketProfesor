@@ -24,11 +24,11 @@
 
 **1 January 2027, 09:47 UTC.** In the desktop browser, the first dummy learner opened **Due today** with Enter, revealed the card with Space and saved **Good** with **3**. The queue went from one due card to zero. After reload, **Next review** still showed 3 January 2027 at 09:46 UTC. The staging database had one Good event and one schedule with the same due timestamp. The second learner still had no review events or schedules, and the meter tables matched the baseline.
 
-The remaining browser checks need a second physical device. Open the exact candidate with an authorized Vercel session, then sign in to the app separately. [Protected candidate](https://pocketprofessor-staging-6hpldm8yq.vercel.app/)
+**1 January 2027.** The owner signed in as the first learner on a second physical device and reported **0 due now** and **Next review** on 3 January 2027 at 3:16 PM IST, matching the desktop. The desktop browser's downloaded history contained one Good event and its matching schedule at 09:46 UTC. At 10:28 UTC the hosted API showed only the second learner's own due card in its queue and no entries in its export. Both accounts received empty queues when scoped to the other account's lesson.
 
-- On device two, sign in as the first learner and confirm **0 due now** and the same **Next review** time, allowing for the device's time zone. Download review history from the main review queue and check for one event and one schedule with matching due times.
-- Sign out on device two and use the second learner. Confirm the queue shows only their card and that its history is empty. Rate their card, export its history, then delete only their dummy lesson in **Library**. Export again and check that both arrays are empty. Verify the first learner's original rating and schedule still appear.
-- Record the device types, browsers, UTC time and outcomes. Keep credentials and individual exports out of Git. Close the dummy accounts and remove the remaining fixture after verification. The seven-day pilot remains on hold.
+The second learner's browser checks are pending. Sign in to that account in a separate tab on the exact candidate. Confirm the queue shows only its card and that its export is empty. Rate the card, export its history, then delete only that dummy lesson in **Library**. Export again and check that both arrays are empty. Verify the first learner's original rating and schedule still appear. [Protected candidate](https://pocketprofessor-staging-6hpldm8yq.vercel.app/)
+
+Record the outcomes. Keep credentials and individual exports out of Git. Close the dummy accounts and remove the remaining fixture after verification. The seven-day pilot remains on hold.
 
 ## Migration and app order after approval
 
